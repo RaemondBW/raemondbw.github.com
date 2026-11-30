@@ -32,7 +32,11 @@ export default {
     let base64Content = parts[1];
     let isCompressed = false;
 
+    // "d" = raw DEFLATE (current app). "z" = Apple LZFSE (older app links): no preview.
     if (base64Content.startsWith('z')) {
+      return generateHTML('Shared Article', 'Open in Reader Mode to read this article.');
+    }
+    if (base64Content.startsWith('d')) {
       isCompressed = true;
       base64Content = base64Content.substring(1);
     }
@@ -43,9 +47,9 @@ export default {
 
       let jsonStr;
       if (isCompressed) {
-        // Decompress using pako (zlib)
+        // Decompress raw DEFLATE (the app's COMPRESSION_ZLIB)
         const compressed = Uint8Array.from(decoded, c => c.charCodeAt(0));
-        const decompressed = pako.inflate(compressed);
+        const decompressed = pako.inflateRaw(compressed);
         jsonStr = new TextDecoder().decode(decompressed);
       } else {
         jsonStr = decoded;
