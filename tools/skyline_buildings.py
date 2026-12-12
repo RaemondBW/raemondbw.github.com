@@ -172,6 +172,47 @@ def block(b, w, h, cap):
     return wall
 
 
+def ferry_sign():
+    """Single-stroke neon letters on the two rooftop frames, in tower coordinates."""
+    # Draw the tubes directly so their spacing survives at small sizes without
+    # depending on system fonts. Leave the center clear below the clock.
+    letters = {
+        "P": "M0 8V0H2Q4 0 4 2T2 4H0",
+        "O": "M0 2a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0Z",
+        "R": "M0 8V0H2Q4 0 4 2T2 4H0M2 4L4 8",
+        "T": "M0 0H4M2 0V8",
+        "F": "M0 8V0H4M0 4H3",
+        "S": "M4 1Q4 0 2 0T0 2Q0 3 2 4T4 6Q4 8 2 8T0 7",
+        "A": "M0 8L1.7 0H2.3L4 8M.7 5H3.3",
+        "N": "M0 8V0L4 8V0",
+        "C": "M4 1Q4 0 2 0T0 2V6Q0 8 2 8T4 7",
+        "I": "M1 0V8",
+    }
+    tubes = []
+    frame = []
+    for word, start, tracking in (("PORT OF", -55, 3.2), ("SAN FRANCISCO", 11, 1.8)):
+        x = start
+        for ch in word:
+            if ch == " ":
+                x += 3
+                continue
+            tubes.append(f'<path transform="translate({fmt(x)} 0)" d="{letters[ch]}"/>')
+            x += (2 if ch == "I" else 4) + tracking
+        end = x - tracking
+        frame.append(f"M{start-1} 1H{fmt(end+1)}M{start-1} 8H{fmt(end+1)}")
+        frame.extend(f"M{post} 1V12" for post in range(start, round(end)+1, 9))
+    return ('<g transform="translate(0 46)" fill="none" stroke-linejoin="round" stroke-linecap="round">'
+            '<title>PORT OF SAN FRANCISCO</title>'
+            f'<defs><g id="ferry-neon">{"".join(tubes)}</g>'
+            '<filter id="ferry-glow" x="-10%" y="-70%" width="120%" height="240%">'
+            '<feGaussianBlur stdDeviation="1.4"/></filter></defs>'
+            f'<path stroke="#5d554c" stroke-width=".8" d="{"".join(frame)}"/>'
+            '<use href="#ferry-neon" stroke="#744438" stroke-width="2.5"/>'
+            '<use href="#ferry-neon" stroke="#df704f" stroke-width="3" opacity=".48" filter="url(#ferry-glow)"/>'
+            '<use href="#ferry-neon" stroke="#b95740" stroke-width="1.8"/>'
+            '<use href="#ferry-neon" stroke="#efba8e" stroke-width=".8"/></g>')
+
+
 def landmark(style, w, h):
     # Profiles in local coordinates. Relative widths come from horizontal
     # sections through the cloud. Scale each elevation to its measured bounds.
@@ -216,6 +257,7 @@ def landmark(style, w, h):
         svg += path("M-5 29V23H-3V29ZM-1 29V23H1V29ZM3 29V23H5V29ZM-5 58V45H-3V58ZM-1 58V45H1V58Z", "#666055")
         svg += ('<circle cy="38" r="4.4" fill="#e6ddca" stroke="#736c5e" stroke-width=".8"/>'
                 '<path stroke="#5c564d" stroke-width=".9" fill="none" d="M0 35V38L2.5 39"/>')
+        svg += ferry_sign()
         return f'<g transform="translate({fmt(w/2)} 0) scale({h/74:.4f})">{svg}</g>'
 
 

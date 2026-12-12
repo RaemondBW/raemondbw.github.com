@@ -327,7 +327,7 @@ def main(npz, html_path, preview=None):
 
     svg = (f'<svg class="skyline" viewBox="{x0} 0 {x1 - x0} {fmt(H)}" preserveAspectRatio="xMidYMax meet" '
            f'role="img" aria-label="San Francisco skyline from Treasure Island, looking down Market Street, '
-           f'illustrated from USGS LiDAR">' + "".join(paths) + water + "</svg>")
+           f'illustrated from USGS LiDAR. The Ferry Building neon sign reads Port of San Francisco.">' + "".join(paths) + water + "</svg>")
     print(f"{len(svg) / 1024:.0f} KB of SVG, viewBox {x1 - x0} x {H:.0f}")
 
     html = open(html_path).read()
