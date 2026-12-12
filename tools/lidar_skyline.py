@@ -5,11 +5,12 @@ aimed at the Ferry Building clock tower, so Market Street runs away from the
 camera through the middle of the frame.
 
 Input is points.npz from tools/fetch_lidar.py: every LiDAR return in the view
-wedge, in true metres east/north of the viewpoint. Points are projected with a
-perspective camera, split into depth bands, and each band's upper envelope
-becomes one filled path (far = light, near = dark). The Bay Bridge is drawn as
-structure (towers, cables, deck, hangers) instead of a filled envelope, with
-the Bay Lights on its suspenders.
+wedge, in true metres east/north of the viewpoint. Projected roof heights are
+grouped by footprint before drawing individual facades. Low-rise streets and distant blocks
+are divided at the changes in their scanned rooflines. The Bay Bridge is drawn as structure
+(towers, cables, deck, hangers), with the Bay Lights on its suspenders.
+
+Requires numpy, scipy and pyproj.
 
 usage: python3 tools/lidar_skyline.py points.npz index.html [preview.svg]
 """
@@ -20,31 +21,25 @@ import sys
 import numpy as np
 from pyproj import Transformer
 
+from skyline_buildings import (
+    CELL_DEPTH, GRID_END, GRID_START, draw_buildings, draw_streets, fmt, measure_buildings, patterns, panel,
+)
+
 EYE = 5.0
 R_EARTH = 6371000.0
 COL = 0.0004                 # radians per SVG unit
 HALF = math.radians(30)
 SHORE_D = 2800               # distance where the bay meets the city
 
-# (near edge in metres, CSS class). Painted far to near.
-BANDS = [(400, "b-near"), (2600, "b-front"), (3150, "b-1"), (3600, "b-2"),
-         (4500, "b-3"), (13000, None)]
-SIMPLIFY = 0.45              # how far (units) an outline may stray from the scan
+# Depth boundaries (metres), plus the rendering depth and class of each band.
+EDGES = [400, 2600, 3150, 3600, 4500, 13000]
+BANDS = [(2600, "b-near"), (3050, "b-front"), (3350, "b-1"), (4050, "b-2"), (4500, "b-3")]
 FINE = 3                     # building outlines are traced at 1/FINE of a unit
 BRIDGE_COLS = 700            # bridge occupies the left of the frame
 BRIDGE_DEPTH = 3150          # ...and is nearer than downtown
 CROP = (270, 1930)           # columns kept: bridge side span to just past the Transamerica Pyramid
 VIEW = (37.8165, -122.3725)  # must match tools/fetch_lidar.py
 
-# Landmarks are drawn from their own points: at each height, the scan gives the
-# tower's width; those widths make a smooth, symmetric outline. (A straight trace
-# of the top-most point per column turns the scanner's height bands into stairs.)
-LANDMARKS = {
-    "salesforce": (37.78978, -122.39692, 38),
-    "transamerica": (37.795167, -122.40279, 38),
-    "coit": (37.80239, -122.40583, 9),
-    "ferry": (37.79554, -122.39352, 16),
-}
 # Sutro Tower: the scan only catches scattered returns off its open lattice ~10 km
 # out, so it's drawn as a simple vector at its measured base. Real dimensions:
 # 298 m tall, decks at 85 m and 215 m, three masts splaying out above the top deck.
@@ -56,14 +51,6 @@ SUTRO_SCALE = 1.6
 SUTRO_NUDGE = 7              # units to the right
 SKY = 14                     # units of sky above the tallest point
 WATER = 0                    # units of bay below the shore (0: the city sits right on the footer bar)
-
-
-def envelope(col, v, n):
-    e = np.full(n, -np.inf)
-    np.maximum.at(e, col, v)
-    # Remove one-column spikes (birds, crane cables, stray returns).
-    l, r = np.r_[e[0], e[:-1]], np.r_[e[1:], e[-1]]
-    return np.minimum(np.maximum(l, e), np.maximum(e, r))
 
 
 def roll(a, w, fn):
@@ -84,154 +71,201 @@ def rdp(pts, eps):
     a, b = pts[0], pts[-1]
     ab = b - a
     nrm = math.hypot(*ab) or 1.0
-    dist = np.abs(np.cross(ab, pts - a)) / nrm
+    dist = np.abs(ab[0] * (pts[:, 1] - a[1]) - ab[1] * (pts[:, 0] - a[0])) / nrm
     i = int(np.argmax(dist))
     if dist[i] <= eps:
         return np.array([a, b])
     return np.vstack([rdp(pts[: i + 1], eps)[:-1], rdp(pts[i:], eps)])
 
 
-def width_profile(off, z, ground, top, step=3.0, monotone=True, start=0.2):
-    """Half-width and centre (metres) of a tower at each height, from its points."""
-    h = top - ground
-    zs, half, mid = [], [], []
-    for zb in np.arange(ground + start * h, top, step):
-        k = (z >= zb) & (z < zb + step)
-        if k.sum() < 12:
-            continue
-        lo_, hi_ = np.percentile(off[k], [1.5, 98.5])
-        zs.append(zb + step / 2)
-        half.append((hi_ - lo_) / 2)
-        mid.append((hi_ + lo_) / 2)
-    half = np.array(half)
-    # Towers only get narrower going up; take the running minimum, then smooth.
-    if monotone:
-        half = np.minimum.accumulate(half)
-    half = np.convolve(np.pad(half, 1, mode="edge"), np.ones(3) / 3, mode="valid")
-    return dict(z=np.array(zs), half=half, centre=float(np.median(mid[len(mid) // 4: 3 * len(mid) // 4 + 1])))
+def project(npz):
+    """Keep the nearest roof samples separated in depth until we draw each block."""
+    with np.load(npz) as p:
+        east, north, z, az = p["east"], p["north"], p["z"], float(p["az"])
+    fx, fy = math.sin(az), math.cos(az)
+    n = int(round(2 * HALF / COL))
+    horizon = np.full((len(BANDS), n * FINE), -np.inf)
+    roofs = np.zeros(((GRID_END - GRID_START) // CELL_DEPTH, n), np.float32)
+    bridge = []
+    to_m = Transformer.from_crs(4326, 3857, always_xy=True)
+    vx, vy = to_m.transform(VIEW[1], VIEW[0])
+    mx, my = to_m.transform(SUTRO[1], SUTRO[0])
+    k = math.cos(math.radians(VIEW[0]))
+    se, sn = (mx - vx) * k, (my - vy) * k
+    sd = se * fx + sn * fy
+    base = []
+
+    # The full wedge contains over 200 million returns. Project it in batches so
+    # that the temporary arrays fit in memory even on a laptop.
+    for start in range(0, len(z), 2_000_000):
+        chunk = slice(start, start + 2_000_000)
+        x, y, zz = east[chunk], north[chunk], z[chunk]
+        r2 = (x - se) ** 2 + (y - sn) ** 2
+        base.append(zz[r2 < 60 ** 2])
+        d = x * fx + y * fy
+        u = (np.arctan2(x * fy - y * fx, d) + HALF) / COL
+        keep = (d > EDGES[0]) & (d < EDGES[-1]) & (u >= CROP[0] - 4) & (u < CROP[1] + 4) & (r2 >= 45 ** 2)
+        d, u, zz = d[keep], u[keep], zz[keep]
+        v = np.arctan2(zz - EYE - curv(d), d)
+        span = (u < BRIDGE_COLS) & (d < BRIDGE_DEPTH)
+        on_bridge = span & (zz > 3)
+        bridge.append(np.array([a[on_bridge] for a in (u, d, zz)]))
+        city = ~span & (d >= GRID_START) & (d < GRID_END) & (zz > 0)
+        rows = ((d[city] - GRID_START) / CELL_DEPTH).astype(int)
+        np.maximum.at(roofs, (rows, u[city].astype(int)), zz[city])
+        b = np.searchsorted(EDGES, d, side="right") - 1
+        # Keep the shoreline below the lowest roof slice. Higher returns on
+        # tower walls would otherwise create a false parapet across the city.
+        land = ~span & (~city | (zz < np.where(d < 3150, 14, 40)))
+        np.maximum.at(horizon, (b[land], (u[land] * FINE).astype(int)), v[land])
+
+    sutro = dict(col=(math.atan2(se * fy - sn * fx, sd) + HALF) / COL, d=sd,
+                 ground=float(np.percentile(np.concatenate(base), 5)))
+    return roofs, horizon, sutro, np.concatenate(bridge, axis=1)
 
 
-def fmt(x):
-    s = f"{x:.1f}"
-    return s[:-2] if s.endswith(".0") else s
+def curv(d):
+    return 0.87 * d * d / (2 * R_EARTH)
+
+
+def draw_bridge(bridge, project_y, shore):
+    """Fit both sides of the suspension bridge along its depth in the scan."""
+    u, d, z = bridge
+    order = d.argsort()
+    u, d, z = u[order], d[order], z[order]
+    depths = np.arange(2010, BRIDGE_DEPTH, 5)
+    stats = []
+    for a, b in zip(d.searchsorted(depths - 2.5), d.searchsorted(depths + 2.5)):
+        height = z[a:b]
+        # The upper roadway is the dominant horizontal surface. Exclude
+        # higher cable returns when locating the deck and both outer rails.
+        road = height[(height > 45) & (height < 84)]
+        mode = np.bincount(road.astype(int)).argmax()
+        deck = np.abs(height - mode) < 2
+        stats.append([*np.percentile(u[a:b][deck], [2, 98]),
+                      np.median(height[deck]), np.percentile(height, 99.75)])
+    left, right, road, crest = np.array(stats).T
+    mid = (left + right) / 2
+    axis = np.polyfit(1 / depths, mid, 2)
+    width = np.polyfit(1 / depths, (right - left) / 2, 1)
+    grade = np.polyfit(depths, road, 2)
+
+    def x(dist, side=0):
+        return np.polyval(axis, 1 / dist) + side * np.polyval(width, 1 / dist)
+
+    def deck_y(dist, below=0):
+        return project_y(dist, np.polyval(grade, dist) - below)
+
+    # Find the tower tops in the two high clusters. Fit the three sections
+    # of cable separately, ignoring lamp posts around the low point.
+    peaks = np.flatnonzero(crest > 135)
+    towers = [depths[g[np.argmax(crest[g])]] for g in np.split(peaks, np.where(np.diff(peaks) > 1)[0]+1)]
+    spans = []
+    for start, end in zip([1990, *towers], [*towers, 3300]):
+        select = (depths > start+7) & (depths < end-7) & (crest > road+14)
+        fit = np.polyfit(depths[select], crest[select], 2)
+        spans.append((start, end, fit))
+
+    def point(x0, y0):
+        return f"{fmt(x0)} {fmt(y0)}"
+
+    def line(pts):
+        return "M" + "L".join(point(*pt) for pt in pts)
+
+    # The deck runs to the right with increasing depth. At a given column,
+    # the right-hand edge (+1) is nearer the viewer and carries the lights.
+    far, near, lights = [], [], []
+    for side, parts in ((-1, far), (1, near)):
+        cable, hangers = [], []
+        for start, end, fit in spans:
+            def cable_y(dist):
+                return min(deck_y(dist), project_y(dist, np.polyval(fit, dist)))
+
+            curve = [(x(t, side), cable_y(t)) for t in np.linspace(start, end, 40)]
+            cable.append(line(rdp(curve, .2)))
+            # Even spacing in metres foreshortens toward the far tower.
+            for t in np.arange(start+11, end-6, 17):
+                cx, y0, y1 = x(t, side), cable_y(t), deck_y(t)
+                if cx < CROP[0] or y1 - y0 < 2:
+                    continue
+                hanger = f"M{point(cx, y0)}V{fmt(y1)}"
+                hangers.append(hanger)
+                if side == 1:
+                    n = max(1, round((y1-y0) / 4.8))
+                    dots = "".join(f'<circle cx="{fmt(cx)}" cy="{fmt(y0+(j+.5)*(y1-y0)/n)}" r="1.25"/>'
+                                   for j in range(n))
+                    lights.append(f"<g>{dots}</g>")
+        parts.append(f'<path class="cable" d="{"".join(cable)}"/>')
+        parts.append(f'<path class="hanger" d="{"".join(hangers)}"/>')
+
+    steel = []
+    for t in towers:
+        cx, half = x(t), (x(t, 1)-x(t, -1))/2
+        crown = project_y(t, crest[depths == t][0])
+        floor = deck_y(t)
+        scale = half/11
+        foot = shore-14*scale
+        # The twin legs splay toward the bay. X braces follow the two
+        # sections above and below the double deck independently.
+        def leg(y, side):
+            return cx + side * (half + 3*scale*(y-crown)/(foot-crown))
+
+        braces = []
+        for a, b, count in ((crown+5*scale, floor, 3), (deck_y(t, 10), foot, 2)):
+            levels = np.linspace(a, b, count+1)
+            for ya, yb in zip(levels, levels[1:]):
+                for side in (-1, 1):
+                    braces.append(line([(leg(ya, side), ya), (leg(yb, -side), yb)]))
+        steel.append(f'<path class="braces" d="{"".join(braces)}"/>')
+        for side in (-1, 1):
+            a, b = leg(crown, side), leg(foot, side)
+            steel.append(f'<path class="leg" d="M{point(a,crown)}L{point(b,foot)}"/>')
+            steel.append(f'<path class="rim" d="M{point(a-1,crown)}L{point(b-1,foot)}"/>')
+        for y, w, h in [(crown+1, 13, 4), (foot-5*scale, 15, 4), (foot-1, 18, 10), (shore-6*scale, 24, 6)]:
+            steel.append(panel(cx-w*scale, y, 2*w*scale, h*scale))
+            steel.append(panel(cx, y, w*scale, h*scale, "#383733", .28))
+
+    # Paint the approach behind the low blocks of Rincon Hill. The towers
+    # and suspended deck remain in front of the distant shoreline.
+    approach = []
+    for t in (3325, 3490, 3650):
+        cx, y = x(t), deck_y(t, 9)
+        approach.append(panel(cx-3, y, 6, shore-y))
+        approach.append(panel(cx-6, y, 12, 4))
+
+    # Two continuous chords with open diagonal steelwork.
+    for parts, grid in ((steel, np.linspace(1990, 3300, 81)),
+                        (approach, np.linspace(3300, 3780, 31))):
+        top = [(x(t), deck_y(t)) for t in grid]
+        bottom = [(x(t), deck_y(t, 10)) for t in grid]
+        truss = [top[i] if i % 2 else bottom[i] for i in range(len(grid))]
+        parts.append(f'<path class="truss" d="{line(truss)}"/>')
+        for points in (top, bottom):
+            parts.append(f'<path class="chord" d="{line(rdp(points, .15))}"/>')
+    lamps = []
+    for t in range(2030, 3530, 70):
+        cx, y = x(t), deck_y(t)
+        lamps.append(f"M{point(cx,y)}v-7q0-2 2-2h1")
+    steel.append(f'<path class="lamps" d="{"".join(lamps)}"/>')
+
+    yield 3650, '<g class="bridge">' + "".join(approach) + '</g>'
+    yield 3250, ('<g class="bridge"><g class="far-cable">' + "".join(far) + '</g>'
+                 + "".join(near) + '<g class="baylights">' + "".join(lights) + '</g>'
+                 + "".join(steel) + '</g>')
 
 
 def main(npz, html_path, preview=None):
-    p = np.load(npz)
-    east, north, z, az = p["east"], p["north"], p["z"], float(p["az"])
-    fx, fy = math.sin(az), math.cos(az)
-    d = east * fx + north * fy
-    lat = east * fy - north * fx
-    keep = d > BANDS[0][0]
-    d, lat, z, east, north = d[keep], lat[keep], z[keep], east[keep], north[keep]
-    u = np.arctan2(lat, d)
-    v = np.arctan2(z - EYE - 0.87 * d * d / (2 * R_EARTH), d)
-    n = int(round(2 * HALF / COL))
-    col = np.floor((u + HALF) / COL).astype(np.int64)
-    inb = (col >= 0) & (col < n)
-    col, v, d, zz = col[inb], v[inb], d[inb], z[inb]
-    east, north, u_all = east[inb], north[inb], u[inb]
-    band = np.searchsorted([b[0] for b in BANDS], d, side="right") - 1
-    curv = lambda dd: 0.87 * dd * dd / (2 * R_EARTH)
+    roofs, horizon, sutro, bridge = project(npz)
+    buildings = measure_buildings(roofs)
 
-    # Measure each landmark from its own points, then cut them out of the skyline.
-    to_m = Transformer.from_crs(4326, 3857, always_xy=True)
-    vx, vy = to_m.transform(VIEW[1], VIEW[0])
-    K = math.cos(math.radians(VIEW[0]))
-    lm = {}
-    cut = np.zeros(len(d), bool)
-    for name, (la, lo, rad) in LANDMARKS.items():
-        mx, my = to_m.transform(lo, la)
-        le, ln = (mx - vx) * K, (my - vy) * K
-        # Re-centre on the tower itself: the middle of its upper points.
-        for _ in range(3):
-            r2 = (east - le) ** 2 + (north - ln) ** 2
-            near = r2 < (rad * 2) ** 2
-            g0 = float(np.percentile(zz[near], 5))
-            hi_ = near & (zz > g0 + 0.6 * (np.percentile(zz[near], 99.8) - g0))
-            le, ln = float(np.median(east[hi_])), float(np.median(north[hi_]))
-        r2 = (east - le) ** 2 + (north - ln) ** 2
-        mine = r2 < rad * rad
-        ground = float(np.percentile(zz[(r2 < (rad * 2.5) ** 2)], 5))
-        top_z = float(np.percentile(zz[mine], 99.8))
-        hgt = top_z - ground
-        mid = mine & (zz > ground + 0.25 * hgt) & (zz < ground + 0.5 * hgt)
-        c_lo, c_hi = np.percentile(col[mid], [3, 97]) if mid.sum() > 20 else (np.nan, np.nan)
-        dl = le * fx + ln * fy
-        cl = (math.atan2(le * fy - ln * fx, dl) + HALF) / COL
-        lm[name] = dict(col=cl, d=dl, ground=ground, top=top_z, width=float(c_hi - c_lo + 1),
-                        band=int(np.searchsorted([b[0] for b in BANDS], dl, side="right") - 1))
-        own = mine & (zz > ground + 2)
-        # Sideways offset from the landmark's centre line, in metres at its distance.
-        ll = le * fy - ln * fx
-        off = np.tan(u_all[own]) * dl - ll
-        lm[name]["profile"] = width_profile(off, zz[own], ground, top_z, monotone=name != "transamerica",
-                                          start=0.4 if name == "ferry" else 0.2)
-        P = lm[name]["profile"]
-        print(f"  {name} profile: centre {P['centre']:+.1f} m, half-width {P['half'][0]:.1f} m at {P['z'][0]:.0f} m"
-              f" -> {P['half'][-1]:.1f} m at {P['z'][-1]:.0f} m")
-        cut |= own
-        print(f"{name}: col {cl:.0f}, {dl:.0f} m away, {hgt:.0f} m tall, {lm[name]['width']:.1f} units wide")
-    mx, my = to_m.transform(SUTRO[1], SUTRO[0])
-    se, sn = (mx - vx) * K, (my - vy) * K
-    r2 = (east - se) ** 2 + (north - sn) ** 2
-    s_ground = float(np.percentile(zz[r2 < 60 ** 2], 5))
-    cut |= (r2 < 45 ** 2) & (zz > s_ground + 8)
-    s_d = se * fx + sn * fy
-    sutro = dict(col=(math.atan2(se * fy - sn * fx, s_d) + HALF) / COL, d=s_d, ground=s_ground,
-                 band=int(np.searchsorted([b[0] for b in BANDS], s_d, side="right") - 1))
-    print(f"sutro: col {sutro['col']:.0f}, {s_d:.0f} m away, base {s_ground:.0f} m")
-    col, v, d, zz, band, u_all = col[~cut], v[~cut], d[~cut], zz[~cut], band[~cut], u_all[~cut]
-    fcol = np.floor((u_all + HALF) / (COL / FINE)).astype(np.int64)
+    def elevation(d, z):
+        return math.atan2(z - EYE - curv(d), d)
 
-    shore = -EYE / SHORE_D
-    tops = []
-    for b in range(len(BANDS) - 1):
-        m = band == b
-        m &= ~((col < BRIDGE_COLS) & (d < BRIDGE_DEPTH))   # the bridge is drawn separately
-        tops.append(np.maximum(envelope(col[m], v[m], n), shore))
-    top_v = max(float(t[CROP[0]:CROP[1]].max()) for t in tops)
-    top_v = max([top_v, math.atan2(sutro["ground"] + SUTRO_H * SUTRO_SCALE - EYE - curv(sutro["d"]), sutro["d"])]
-                + [math.atan2(L["top"] - EYE - curv(L["d"]), L["d"]) for L in lm.values()])
-
-    # SVG units: 1 unit = 1 column = COL radians. y grows downward.
+    top_v = max(elevation(b.depth, b.top) for b in buildings)
     y_of = lambda vv: (top_v - vv) / COL + SKY
-    shore_y = y_of(shore)
+    shore_y = y_of(-EYE / SHORE_D)
     H = shore_y + WATER
     x0, x1 = CROP
-
-    paths = []
-    nf = n * FINE
-
-    def outline(fc, vv, lo=x0 * FINE, hi=x1 * FINE, closed=True):
-        """Upper outline of some points at fine resolution, as a filled path."""
-        e = envelope(fc, vv, nf)
-        y = np.where(np.isfinite(e), (top_v - e) / COL + SKY, shore_y)
-        if not closed:  # landmark: bridge sparse columns (lattice crowns, spires)
-            y = roll(roll(y, 3, np.min), 3, np.max)
-        y = np.minimum(clean(y, 3 if not closed else 2 * FINE + 1), shore_y)
-        filled = np.nonzero(y[lo:hi] < shore_y - 0.01)[0]
-        if not closed:
-            if not len(filled):
-                return ""
-            lo, hi = lo + filled[0], lo + filled[-1] + 1
-        pts = [(lo / FINE, shore_y)]
-        for c in range(lo, hi):
-            pts += [(c / FINE, y[c]), ((c + 1) / FINE, y[c])]
-        pts.append((hi / FINE, shore_y))
-        return "M" + " L".join(f"{fmt(a)} {fmt(b_)}" for a, b_ in rdp(pts, SIMPLIFY)) + "Z"
-
-    def tower_path(L):
-        P, dd = L["profile"], L["d"]
-        cx = L["col"] + P["centre"] / dd / COL
-        Y = lambda zv: y_of(math.atan2(zv - EYE - curv(dd), dd))
-        hw = P["half"] / dd / COL
-        left = [(cx - w, Y(zv)) for zv, w in zip(P["z"], hw)]
-        right = [(cx + w, Y(zv)) for zv, w in reversed(list(zip(P["z"], hw)))]
-        top = Y(L["top"])
-        pts = ([(cx - hw[0], shore_y)] + left + [(cx - hw[-1] * .6, top), (cx + hw[-1] * .6, top)]
-               + right + [(cx + hw[0], shore_y)])
-        return "M" + " L".join(f"{fmt(a)} {fmt(b_)}" for a, b_ in rdp(pts, 0.15)) + "Z"
 
     def sutro_path():
         """Sutro Tower as solid shapes, proportions from a measured elevation drawing
@@ -265,119 +299,19 @@ def main(npz, html_path, preview=None):
                      for poly in polys)
         return f'<path class="sutro" d="{d_}"/>'
 
-    for b in reversed(range(len(BANDS) - 1)):
-        m = (band == b) & ~((col < BRIDGE_COLS) & (d < BRIDGE_DEPTH))
-        paths.append(f'<path class="{BANDS[b][1]}" d="{outline(fcol[m], v[m])}"/>')
-        if sutro["band"] == b:
-            paths.append(sutro_path())
-        for name, L in lm.items():
-            if L["band"] == b:
-                paths.append(f'<path class="{BANDS[b][1]}" d="{tower_path(L)}"/>')
-
-
-    # ----- Bay Bridge: measured from the scan, drawn as simple parts -----
-    bm = (col < BRIDGE_COLS) & (d < BRIDGE_DEPTH) & (zz > 3)
-    bc, bv, bd, bz = col[bm], v[bm], d[bm], zz[bm]
-    cs = np.arange(x0, BRIDGE_COLS)
-    top = np.full(len(cs), np.nan)
-    deck_z = np.full(len(cs), np.nan)
-    deck_d = np.full(len(cs), np.nan)
-    order = np.argsort(bc)
-    bc, bv, bd, bz = bc[order], bv[order], bd[order], bz[order]
-    lo = np.searchsorted(bc, cs)
-    hi = np.searchsorted(bc, cs, side="right")
-    for i, (a, b) in enumerate(zip(lo, hi)):
-        if b - a < 30:
-            continue
-        top[i] = np.percentile(bv[a:b], 99.7)
-        dz = bz[a:b][(bz[a:b] > 15) & (bz[a:b] < 95)]
-        if len(dz) < 30:
-            continue
-        h, e = np.histogram(dz, bins=np.arange(15, 96, 3))
-        mode = e[int(np.argmax(h))] + 1.5
-        near = np.abs(bz[a:b] - mode) < 4
-        deck_z[i] = np.median(bz[a:b][near])
-        deck_d[i] = np.median(bd[a:b][near])
-    ok = np.isfinite(deck_z) & np.isfinite(top)
-    end = cs[ok].max()                            # deck disappears behind Rincon Hill
-    # Smooth the deck into a gentle curve.
-    fz = np.polyval(np.polyfit(cs[ok], deck_z[ok], 3), cs)
-    fd = np.polyval(np.polyfit(cs[ok], deck_d[ok], 2), cs)
-    deck_v = np.arctan((fz - EYE) / fd)
-    vz = lambda zz_, i: math.atan((zz_ - EYE) / fd[i])
-    rise = (top - deck_v) / COL                   # cable height above deck, in units
-    # Towers: clear local peaks well above the deck.
-    towers = []
-    for i in range(len(cs)):
-        if ok[i] and rise[i] > 40 and top[i] >= np.nanmax(top[max(0, i - 30): i + 31]):
-            if not towers or i - towers[-1] > 30:
-                towers.append(i)
-    # Cable ends: where the cable comes down to the deck between / after towers.
-    anchors = []
-    for t0, t1 in zip(towers, towers[1:]):
-        anchors.append(t0 + int(np.nanargmin(rise[t0:t1])))
-    if towers:
-        after = [i for i in range(towers[-1], len(cs)) if ok[i] and rise[i] < 6]
-        anchors.append(min(after[0] if after else len(cs) - 1, int(end - x0)))
-    knots = sorted([0] + towers + anchors)
-    parts = []
-    # cable: a fitted curve per span
-    cable = []
-    for a, b in zip(knots, knots[1:]):
-        idx = np.arange(a, b + 1)
-        good = idx[np.isfinite(top[idx])]
-        w = np.ones(len(good))
-        w[(good == a) | (good == b)] = 50          # pass through towers / anchors
-        fit = np.polyfit(good, top[good], 2, w=w)
-        cv = np.polyval(fit, idx)
-        if b in anchors:
-            cv[-1] = deck_v[b]
-        cable.append((idx, np.maximum(cv, deck_v[idx])))
-    cpts = []
-    for idx, cv in cable:
-        for i, vv in zip(idx[::3], cv[::3]):
-            cpts.append((cs[i] + 0.5, y_of(vv)))
-        cpts.append((cs[idx[-1]] + 0.5, y_of(cv[-1])))
-    parts.append('<path class="cable" d="M' + " L".join(f"{fmt(a)} {fmt(b)}" for a, b in rdp(cpts, 0.15)) + '"/>')
-    # hangers
-    hang = []
-    for idx, cv in cable:
-        for i, vv in zip(idx, cv):
-            if (cs[i] - x0) % 9 == 0 and (vv - deck_v[i]) / COL > 2 and i not in towers:
-                hang.append(f"M{cs[i] + .5} {fmt(y_of(vv))}V{fmt(y_of(deck_v[i]))}")
-    parts.append('<path class="hanger" d="' + "".join(hang) + '"/>')
-    # The Bay Lights: LEDs strung down every suspender of the West Span. Each hanger
-    # gets its own dotted path so CSS can sweep a shimmer along the span (--x is 0..1).
-    # The Bay Lights: individual LEDs down every suspender. A script on the page
-    # animates them; each cable is one <g> of dots, top to bottom.
-    lights, strips = [], []
-    for h in hang:
-        hx, rest = h[1:].split(" ", 1)
-        ya, yb = (float(t) for t in rest.split("V"))
-        k = max(int((yb - ya) / 5.5), 1)
-        strips.append(f"M{hx} {fmt(ya)}V{fmt(yb)}")
-        dots = "".join(f'<circle cx="{hx}" cy="{fmt(ya + (yb - ya) * (j + .5) / k)}" r="2"/>' for j in range(k))
-        lights.append(f"<g>{dots}</g>")
-    # deck: a truss band about 10 m deep
-    last = int(end - x0)
-    up = [(cs[i], y_of(deck_v[i])) for i in range(0, last + 1, 4)] + [(cs[last] + 1, y_of(deck_v[last]))]
-    dn = [(cs[i], y_of(vz(fz[i] - 10, i))) for i in range(last, -1, -4)] + [(cs[0], y_of(vz(fz[0] - 10, 0)))]
-    parts.append('<path d="M' + " L".join(f"{fmt(a)} {fmt(b)}" for a, b in rdp(up, 0.2)) + " L"
-                 + " L".join(f"{fmt(a)} {fmt(b)}" for a, b in rdp(dn, 0.2)) + 'Z"/>')
-    # towers and the centre anchorage
-    for i in towers:
-        tw = 7
-        parts.append(f'<rect x="{fmt(cs[i] + .5 - tw / 2)}" y="{fmt(y_of(top[i]))}" width="{tw}" '
-                     f'height="{fmt(shore_y - y_of(top[i]))}"/>')
-        parts.append(f'<rect x="{fmt(cs[i] + .5 - tw / 2 - 1.5)}" y="{fmt(y_of(top[i]) + 2)}" width="{tw + 3}" height="2"/>')
-    for k, i in enumerate(anchors):
-        aw = 26 if k < len(anchors) - 1 else 16
-        parts.append(f'<rect x="{fmt(cs[i] + .5 - aw / 2)}" y="{fmt(y_of(vz(fz[i] + 6, i)))}" width="{aw}" '
-                     f'height="{fmt(shore_y - y_of(vz(fz[i] + 6, i)))}"/>')
-    paths.append('<g class="bridge">' + "".join(parts) + "</g>")
-    paths.append('<path class="ledstrip" d="' + "".join(strips) + '"/>')
-    paths.append('<g class="baylights">' + "".join(lights) + "</g>")
-    print(f"bridge: towers at {[int(cs[i]) for i in towers]}, anchors {[int(cs[i]) for i in anchors]}, deck ends {int(end)}")
+    paths = [patterns()]
+    # Composite the low-rise bands between individual buildings. The Ferry
+    # Building is in front of the Embarcadero's shoreline, behind the piers.
+    project_y = lambda d, z: y_of(elevation(d, z))
+    profiles = []
+    for band in horizon:
+        y = clean(y_of(band[x0*FINE:x1*FINE]), 2*FINE+1)
+        profiles.append(np.maximum(shore_y-y, 0).reshape(-1, FINE).mean(axis=1))
+    layers = list(draw_streets(BANDS, profiles, buildings, x0, shore_y, project_y))
+    layers.append((sutro["d"], sutro_path()))
+    layers.extend(draw_buildings(buildings, shore_y, project_y))
+    layers.extend(draw_bridge(bridge, project_y, shore_y))
+    paths.extend(svg for _, svg in sorted(layers, key=lambda pair: -pair[0]))
 
     # Water with a few ripples, and a faint reflection under the Ferry Building.
     waves = []
@@ -393,17 +327,18 @@ def main(npz, html_path, preview=None):
 
     svg = (f'<svg class="skyline" viewBox="{x0} 0 {x1 - x0} {fmt(H)}" preserveAspectRatio="xMidYMax meet" '
            f'role="img" aria-label="San Francisco skyline from Treasure Island, looking down Market Street, '
-           f'traced from USGS LiDAR">' + "".join(paths) + water + "</svg>")
+           f'illustrated from USGS LiDAR">' + "".join(paths) + water + "</svg>")
     print(f"{len(svg) / 1024:.0f} KB of SVG, viewBox {x1 - x0} x {H:.0f}")
 
-    if preview:
-        css = re.search(r"(\.footer-band \{.*?)\n\s*\.site-footer \{", open(html_path).read(), re.S).group(1)
-        open(preview, "w").write(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} 0 {x1 - x0} {fmt(H)}" width="{(x1 - x0)}" '
-            f'height="{H:.0f}"><style>:root{{--bg:#f4f1ea;--ink-soft:#3d3a34;--accent:#a8452a;--card:#fffdf8}}'
-            f'{css.replace(".skyline ", "")}</style><rect x="{x0}" width="100%" height="100%" fill="#f4f1ea"/>'
-            + svg.split(">", 1)[1])
     html = open(html_path).read()
+    if preview:
+        css = "\n".join(re.findall(r"\.skyline \.[^{]+\{[^}]+\}", html))
+        css = css.replace("var(--ink-soft)", "#3d3a34").replace("var(--water)", "#e9e4d8")
+        open(preview, "w").write(
+            f'<svg xmlns="http://www.w3.org/2000/svg" class="skyline" viewBox="{x0} 0 {x1 - x0} {fmt(H)}" width="{(x1 - x0)}" '
+            f'height="{fmt(H)}"><style>{css}</style>'
+            f'<rect x="{x0}" width="100%" height="100%" fill="#f4f1ea"/>'
+            + svg.split(">", 1)[1])
     html, k = re.subn(r'<svg class="skyline".*?</svg>', lambda _: svg, html, count=1, flags=re.S)
     assert k == 1, "no skyline svg found in page"
     open(html_path, "w").write(html)
