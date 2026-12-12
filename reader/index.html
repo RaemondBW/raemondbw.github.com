@@ -2,427 +2,194 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reader - Shared Article</title>
-
-    <!-- OpenGraph meta tags for link previews -->
-    <meta property="og:title" content="Shared Article">
-    <meta property="og:description" content="Open in Reader app to read this article in a clean, distraction-free format.">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>LedeLine</title>
+    <!--
+      Shared article links: https://raemond.com/reader/<site>/<path>, the original page's
+      https address without "https://". iPhones with LedeLine open them in the app; everyone
+      else gets this card. worker.js fills in the article's title, photo and summary (read from
+      the original page's preview tags) below and in #article; without them the card shows the
+      site and address, worked out here from the link.
+    -->
+    <meta name="apple-itunes-app" content="app-id=6756247501, app-clip-bundle-id=com.raemond.reader.Clip, app-clip-display=card">
+    <meta name="theme-color" content="#F4F1EA" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#141312" media="(prefers-color-scheme: dark)">
     <meta property="og:type" content="article">
-    <meta property="og:site_name" content="Reader">
-    <meta property="og:image" content="https://raemond.com/reader/preview.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-
-    <!-- Twitter Card -->
+    <meta property="og:site_name" content="LedeLine">
+    <meta property="og:title" content="Shared from LedeLine">
+    <meta property="og:description" content="Shared from LedeLine">
+    <meta property="og:url" content="https://raemond.com/reader/">
+    <meta property="og:image" content="">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Shared Article">
-    <meta name="twitter:description" content="Open in Reader app to read this article in a clean, distraction-free format.">
-    <meta name="twitter:image" content="https://raemond.com/reader/preview.png">
-
-    <!-- App Links -->
-    <meta property="al:ios:app_store_id" content="YOUR_APP_STORE_ID">
-    <meta property="al:ios:app_name" content="Reader">
-    <meta property="al:ios:url" content="">
-
+    <meta name="twitter:title" content="Shared from LedeLine">
+    <meta name="twitter:description" content="Shared from LedeLine">
+    <meta name="twitter:image" content="">
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+        :root {
+            --bg: #F4F1EA; --card: #FBF9F4; --ink: #2E2C29; --mute: #7A7268; --faint: #A39A8E;
+            --accent: #C47A45; --accent-ink: #FFFFFF; --line: #E4DCCD; --photo: #E9E3D7;
+            --shadow: 0 1px 2px rgba(60, 45, 30, .06), 0 12px 32px rgba(60, 45, 30, .08);
         }
-
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #141312; --card: #1E1C1A; --ink: #EEE8DE; --mute: #A59D92; --faint: #7D766D;
+                --accent: #D08A55; --accent-ink: #1A1410; --line: #322E29; --photo: #2A2724;
+                --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 12px 32px rgba(0, 0, 0, .35);
+            }
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html { -webkit-text-size-adjust: 100%; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-            background: #f5f5f7;
-            min-height: 100vh;
-            color: #1d1d1f;
-            line-height: 1.5;
+            font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+            background: var(--bg); color: var(--ink); min-height: 100vh; min-height: 100dvh;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
             -webkit-font-smoothing: antialiased;
         }
-
-        .container {
-            max-width: 600px;
-            margin: 0 auto;
-            padding: 60px 20px;
+        .card {
+            width: 100%; max-width: 520px; background: var(--card); border: 1px solid var(--line);
+            border-radius: 22px; overflow: hidden; box-shadow: var(--shadow);
         }
-
-        .bookmark-card {
-            background: #000;
-            color: #fff;
-            padding: 20px 24px;
-            border-radius: 0 12px 12px 0;
-            margin-left: 0;
-            margin-right: 20px;
-            margin-bottom: 24px;
+        .photo {
+            display: block; width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover;
+            object-position: 50% 30%; background: var(--photo); border-bottom: 1px solid var(--line);
         }
-
-        .article-title {
-            font-size: 20px;
-            font-weight: 600;
-            margin-bottom: 6px;
-            line-height: 1.3;
+        .body { padding: 22px 24px 24px; }
+        .source { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .source img { width: 18px; height: 18px; border-radius: 4px; flex: none; }
+        .source span {
+            font-size: 13px; font-weight: 600; letter-spacing: .02em; color: var(--mute);
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
-
-        .article-meta {
-            font-size: 13px;
-            color: rgba(255, 255, 255, 0.6);
+        h1 {
+            font-family: 'New York', 'Iowan Old Style', Georgia, serif; font-weight: 600;
+            font-size: 26px; line-height: 1.2; letter-spacing: -.01em; margin: 12px 0 0;
+            overflow-wrap: anywhere; text-wrap: balance;
         }
-
-        .article-image {
-            width: 100%;
-            border-radius: 12px;
-            margin-bottom: 24px;
-            object-fit: cover;
-            max-height: 300px;
+        h1.address { font-family: inherit; font-size: 17px; font-weight: 500; line-height: 1.4; color: var(--mute); }
+        .summary {
+            margin-top: 10px; font-size: 16px; line-height: 1.5; color: var(--mute);
+            display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
         }
-
-        .article-preview {
-            color: #1d1d1f;
-            font-size: 17px;
-            line-height: 1.6;
-            margin-bottom: 32px;
+        .button {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            margin-top: 22px; padding: 14px 20px; border-radius: 999px; min-height: 50px;
+            background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 16px;
+            text-decoration: none; transition: filter .15s;
         }
-
-        .cta-button {
-            display: inline-block;
-            background: #000;
-            color: #fff;
-            padding: 14px 28px;
-            border-radius: 980px;
-            text-decoration: none;
-            font-weight: 500;
-            font-size: 15px;
-            transition: transform 0.2s, opacity 0.2s;
+        .button:hover { filter: brightness(1.06); }
+        .button:active { filter: brightness(.94); }
+        .button svg { width: 16px; height: 16px; flex: none; }
+        /* Second to "Open in LedeLine" on iPhones: the same size, outlined */
+        .button.secondary {
+            margin-top: 10px; background: transparent; color: var(--ink);
+            box-shadow: inset 0 0 0 1.5px var(--line);
         }
-
-        .cta-button:hover {
-            opacity: 0.85;
-            transform: scale(1.02);
+        .missing { margin-top: 10px; font-size: 13px; line-height: 1.4; color: var(--mute); text-align: center; }
+        .footer {
+            margin-top: 20px; max-width: 520px; text-align: center;
+            font-size: 13px; line-height: 1.45; color: var(--faint);
         }
-
-        .secondary-button {
-            display: inline-block;
-            background: transparent;
-            color: #0066cc;
-            padding: 14px 28px;
-            border: none;
-            text-decoration: none;
-            font-weight: 500;
-            font-size: 15px;
-            cursor: pointer;
-            margin-left: 8px;
-        }
-
-        .secondary-button:hover {
-            text-decoration: underline;
-        }
-
-        .button-row {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 8px;
-        }
-
-        .loading {
-            text-align: center;
-            padding: 40px;
-            color: #86868b;
-        }
-
-        .full-article {
-            margin-top: 40px;
-            padding-top: 32px;
-            border-top: 1px solid #d2d2d7;
-        }
-
-        .full-article h2 {
-            font-size: 24px;
-            font-weight: 600;
-            margin: 32px 0 12px;
-            color: #1d1d1f;
-        }
-
-        .full-article h3 {
-            font-size: 20px;
-            font-weight: 600;
-            margin: 28px 0 10px;
-            color: #1d1d1f;
-        }
-
-        .full-article h4 {
-            font-size: 17px;
-            font-weight: 600;
-            margin: 24px 0 8px;
-            color: #1d1d1f;
-        }
-
-        .full-article p {
-            margin-bottom: 16px;
-            color: #1d1d1f;
-            font-size: 17px;
-            line-height: 1.6;
-        }
-
-        .full-article blockquote {
-            border-left: 3px solid #d2d2d7;
-            padding-left: 20px;
-            margin: 20px 0;
-            color: #86868b;
-            font-style: italic;
-        }
-
-        .full-article img {
-            max-width: 100%;
-            border-radius: 12px;
-            margin: 20px 0;
-        }
-
-        .progress-bar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            height: 3px;
-            background: #f97316;
-            width: 0%;
-            transition: width 0.1s;
-            z-index: 100;
-        }
-
-        @media (max-width: 480px) {
-            .container {
-                padding: 40px 0;
-            }
-            .article-preview {
-                padding: 0 20px;
-            }
-            .button-row {
-                padding: 0 20px;
-            }
-            .full-article {
-                padding: 32px 20px 0;
-                margin-left: 0;
-                margin-right: 0;
-            }
-            .bookmark-card {
-                margin-right: 16px;
-                padding: 16px 20px;
-            }
-            .article-title {
-                font-size: 18px;
-            }
-            .article-image {
-                border-radius: 0;
-                margin-left: 0;
-                margin-right: 0;
-            }
-        }
-
-        @media (prefers-color-scheme: dark) {
-            body {
-                background: #000;
-                color: #f5f5f7;
-            }
-            .bookmark-card {
-                background: #1d1d1f;
-            }
-            .article-preview {
-                color: #f5f5f7;
-            }
-            .full-article h2,
-            .full-article h3,
-            .full-article h4,
-            .full-article p {
-                color: #f5f5f7;
-            }
-            .full-article blockquote {
-                border-left-color: #424245;
-                color: #a1a1a6;
-            }
-            .full-article {
-                border-top-color: #424245;
-            }
-            .cta-button {
-                background: #f5f5f7;
-                color: #000;
-            }
-            .secondary-button {
-                color: #2997ff;
-            }
+        .footer b { color: var(--mute); font-weight: 600; }
+        .footer a { color: inherit; }
+        [hidden] { display: none !important; }
+        @media (min-width: 600px) {
+            .body { padding: 26px 30px 30px; }
+            h1 { font-size: 30px; }
         }
     </style>
 </head>
 <body>
-    <div class="progress-bar" id="progress"></div>
-    <div class="container">
-        <div id="content">
-            <div class="loading">Loading...</div>
+    <main class="card">
+        <img class="photo" id="photo" alt="" hidden>
+        <div class="body">
+            <div class="source">
+                <img id="icon" alt="" hidden>
+                <span id="site">LedeLine</span>
+            </div>
+            <h1 id="title">Shared article</h1>
+            <p class="summary" id="summary" hidden></p>
+            <a class="button" id="app" href="#" hidden>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6"/></svg>
+                <span>Open in LedeLine</span>
+            </a>
+            <p class="missing" id="missing" hidden>LedeLine isn't on this iPhone yet.</p>
+            <a class="button" id="go" href="https://raemond.com" hidden>
+                <span id="go-label">Read the article</span>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7v7M13 3 3 13"/></svg>
+            </a>
         </div>
-    </div>
+    </main>
+    <p class="footer" id="footer">Shared from <b>LedeLine</b>, for reading articles clean or listening to them.</p>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+    <!-- The article's title, photo and summary, put in by worker.js -->
+    <script id="article" type="application/json">null</script>
     <script>
-        function decodeUrlSafeBase64(str) {
-            let padded = str.replace(/-/g, '+').replace(/_/g, '/');
-            while (padded.length % 4) padded += '=';
-            return atob(padded);
-        }
-
-        // "d" links (current app): raw DEFLATE. Older "z" links used Apple's LZFSE,
-        // which browsers can't read; those still open in the app.
-        function tryDecompress(data) {
+        // /reader/<site>/<path>?<query> → https://<site>/<path>?<query>
+        function originalPage() {
+            const rest = location.pathname.replace(/^\/reader\/?/, '');
+            const site = rest.split('/')[0].toLowerCase();
+            if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(site) || site.endsWith('.html')) return null;
             try {
-                const compressed = Uint8Array.from(data, c => c.charCodeAt(0));
-                return new TextDecoder().decode(pako.inflateRaw(compressed));
+                return new URL('https://' + rest + location.search);
             } catch (e) {
                 return null;
             }
         }
 
-        function parseArticle() {
-            // Get article data from query parameter
-            const params = new URLSearchParams(window.location.search);
-            let base64Content = params.get('a');
+        let article = null;
+        try { article = JSON.parse(document.getElementById('article').textContent); } catch (e) {}
+        const page = article && article.url ? new URL(article.url) : originalPage();
+        const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
+            || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const $ = (id) => document.getElementById(id);
 
-            // Legacy: try path format
-            if (!base64Content) {
-                const path = window.location.pathname;
-                const parts = path.split('/').filter(p => p);
-                if (parts.length >= 2 && parts[0] === 'reader') {
-                    base64Content = parts[1];
+        if (page) {
+            const host = page.hostname.replace(/^www\./, '');
+            $('site').textContent = (article && article.site) || host;
+
+            const icon = $('icon');
+            icon.onload = () => { icon.hidden = false; };
+            icon.src = 'https://' + page.hostname + '/favicon.ico';
+
+            if (article && article.title) {
+                $('title').textContent = article.title;
+                if (article.description && article.description !== article.title) {
+                    $('summary').textContent = article.description;
+                    $('summary').hidden = false;
                 }
-            }
-
-            if (!base64Content) {
-                showAppPrompt('Shared Article', 'Open in the Reader app to view this article.');
-                return;
-            }
-
-            if (base64Content.startsWith('z')) {
-                showAppPrompt('Shared Article', 'This link was made by an older version of Reader Mode. Open it on an iPhone with Reader Mode to read it.');
-                return;
-            }
-            let isCompressed = base64Content.startsWith('d');
-            if (isCompressed) base64Content = base64Content.substring(1);
-
-            try {
-                const decoded = decodeUrlSafeBase64(base64Content);
-                let jsonStr = isCompressed ? tryDecompress(decoded) : decoded;
-
-                if (!jsonStr) {
-                    showAppPrompt('Shared Article', 'Open in the Reader app to view this article.');
-                    return;
+                if (article.image) {
+                    const photo = $('photo');
+                    photo.onerror = () => { photo.hidden = true; };
+                    photo.src = article.image;
+                    photo.hidden = false;
                 }
-
-                const article = JSON.parse(jsonStr);
-                displayArticle(article);
-            } catch (e) {
-                console.error('Parse error:', e);
-                showAppPrompt('Shared Article', 'Open in the Reader app to view this article.');
-            }
-        }
-
-        function displayArticle(article) {
-            const title = article.title || 'Shared Article';
-            const elements = article.elements || [];
-            const sourceURL = article.sourceURL;
-
-            document.title = title + ' - Reader';
-
-            // Get first image
-            const firstImage = elements.find(e => e.type === 'image' && e.imageURL);
-
-            // Get preview text
-            const paragraphs = elements.filter(e => e.type === 'paragraph').slice(0, 2);
-            const previewText = paragraphs.map(p => p.text).join(' ');
-
-            let sourceDomain = '';
-            if (sourceURL) {
-                try { sourceDomain = new URL(sourceURL).hostname; } catch(e) {}
-            }
-
-            let html = `
-                <div class="bookmark-card">
-                    <div class="article-title">${escapeHtml(title)}</div>
-                    ${sourceDomain ? `<div class="article-meta">${escapeHtml(sourceDomain)}</div>` : ''}
-                </div>
-
-                ${firstImage ? `<img src="${escapeHtml(firstImage.imageURL)}" class="article-image" alt="${escapeHtml(firstImage.imageAlt || '')}">` : ''}
-
-                <div class="article-preview">${escapeHtml(previewText.substring(0, 280))}${previewText.length > 280 ? '...' : ''}</div>
-
-                <div class="button-row">
-                    <a href="${window.location.href}" class="cta-button">Open in Reader</a>
-                    <button class="secondary-button" onclick="toggleFullArticle()">Read here</button>
-                </div>
-
-                <div class="full-article" id="full-article" style="display: none;">
-                    ${renderElements(elements)}
-                </div>
-            `;
-
-            document.getElementById('content').innerHTML = html;
-
-            // Setup scroll progress
-            window.addEventListener('scroll', updateProgress);
-        }
-
-        function renderElements(elements) {
-            return elements.map(el => {
-                switch (el.type) {
-                    case 'title': return '';
-                    case 'heading2': return `<h2>${escapeHtml(el.text)}</h2>`;
-                    case 'heading3': return `<h3>${escapeHtml(el.text)}</h3>`;
-                    case 'heading4': return `<h4>${escapeHtml(el.text)}</h4>`;
-                    case 'paragraph': return `<p>${escapeHtml(el.text)}</p>`;
-                    case 'blockquote': return `<blockquote>${escapeHtml(el.text)}</blockquote>`;
-                    case 'image':
-                        return `<img src="${escapeHtml(el.imageURL)}" alt="${escapeHtml(el.imageAlt || '')}" loading="lazy">`;
-                    default: return '';
-                }
-            }).join('');
-        }
-
-        function toggleFullArticle() {
-            const fullArticle = document.getElementById('full-article');
-            const button = document.querySelector('.secondary-button');
-            if (fullArticle.style.display === 'none') {
-                fullArticle.style.display = 'block';
-                button.textContent = 'Hide article';
             } else {
-                fullArticle.style.display = 'none';
-                button.textContent = 'Read here';
+                // Not read from the page: its address, without the scheme
+                const title = $('title');
+                title.textContent = decodeURI(host + page.pathname + page.search).replace(/\/$/, '');
+                title.className = 'address';
             }
-        }
 
-        function updateProgress() {
-            const scrollTop = window.scrollY;
-            const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-            const progress = docHeight > 0 ? (scrollTop / docHeight) * 100 : 0;
-            document.getElementById('progress').style.width = progress + '%';
+            $('go').href = page.href;
+            $('go-label').textContent = 'Read on ' + host;
+            $('go').hidden = false;
+            if (isIOS) {
+                // With LedeLine the link usually opens in it straight away; when it doesn't (the link
+                // was opened in Safari itself), this opens it there. Without the app nothing
+                // happens, so after a moment the page says so.
+                const app = $('app');
+                app.href = 'reader://open?url=' + encodeURIComponent(page.href);
+                app.hidden = false;
+                app.addEventListener('click', () => {
+                    setTimeout(() => { if (!document.hidden) $('missing').hidden = false; }, 1500);
+                });
+                $('go').classList.add('secondary');
+            }
+        } else {
+            $('title').textContent = "This link doesn't point to an article.";
+            $('title').className = 'address';
         }
-
-        function showAppPrompt(title, message) {
-            document.getElementById('content').innerHTML = `
-                <div class="bookmark-card">
-                    <div class="article-title">${escapeHtml(title)}</div>
-                </div>
-                <div class="article-preview">${escapeHtml(message)}</div>
-                <div class="button-row">
-                    <a href="${window.location.href}" class="cta-button">Open in Reader</a>
-                </div>
-            `;
-        }
-
-        function escapeHtml(text) {
-            if (!text) return '';
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
-
-        parseArticle();
     </script>
 </body>
 </html>
