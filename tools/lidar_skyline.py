@@ -225,14 +225,23 @@ def draw_bridge(bridge, project_y, shore):
             def cable_y(dist):
                 return min(deck_y(dist), project_y(dist, np.polyval(fit, dist)))
 
-            curve = [(x(t, side), cable_y(t)) for t in np.linspace(start, end, 40)]
-            if end == spans[-1][1]:
-                # Continue the last fitted span down to the approach.
+            if start == towers[-1]:
+                # LiDAR loses the cable near the roadway. A single parabola
+                # from the tower to the deck avoids a kink at the last return.
                 end = 3410
-                anchor = x(end, side)
-                curve.append((anchor, roadway(anchor)))
-            cable.append(line(rdp(curve, .2)))
-            cable_x, cable_top = zip(*curve)
+                x0, x1 = x(start, side), x(end, side)
+                y0, y1 = cable_y(start), roadway(x1)
+                mid = (x0 + x1) / 2
+                # Set the end tangent parallel to the deck.
+                control = y1 - (x1 - mid) * (roadway(x1 + 1) - y1)
+                cable.append(f"M{point(x0, y0)}Q{point(mid, control)} {point(x1, y1)}")
+                u = np.linspace(0, 1, 50)
+                cable_x = x0 + (x1-x0)*u
+                cable_top = (1-u)**2*y0 + 2*(1-u)*u*control + u**2*y1
+            else:
+                curve = [(x(t, side), cable_y(t)) for t in np.linspace(start, end, 40)]
+                cable.append(line(rdp(curve, .2)))
+                cable_x, cable_top = zip(*curve)
             # Even spacing in metres foreshortens toward the far tower.
             for t in np.arange(start+11, end-6, 17):
                 cx = x(t, side)
