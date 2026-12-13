@@ -50,7 +50,7 @@ SUTRO_H = 298
 SUTRO_SCALE = 1.6
 SUTRO_NUDGE = 7              # units to the right
 SKY = 14                     # units of sky above the tallest point
-WATER = 0                    # units of bay below the shore (0: the city sits right on the footer bar)
+WATER = 92                   # units of bay below the shore
 
 
 def roll(a, w, fn):
@@ -126,6 +126,39 @@ def project(npz):
 
 def curv(d):
     return 0.87 * d * d / (2 * R_EARTH)
+
+
+def reflection(cx, surface, width, length, color="#756e61"):
+    """Short broken strokes fade and spread out toward the viewer."""
+    rng = np.random.default_rng(round(cx))
+    strokes = []
+    y = 3
+    while y < length:
+        t = y / length
+        w = width * rng.uniform(.5, 1.95)
+        x = cx - w/2 + rng.uniform(-1, 1) * (3 + 9*t)
+        strokes.append(f'<path opacity="{.34*(1-t):.2f}" d="M{fmt(x)} {fmt(surface+y)}h{fmt(w)}"/>')
+        y += rng.uniform(2.5, 6)
+    return f'<g stroke="{color}" stroke-width="1.8" stroke-linecap="round">{"".join(strokes)}</g>'
+
+
+def draw_water(shore, buildings):
+    x0, x1 = CROP
+    rng = np.random.default_rng(7)
+    waves = []
+    for _ in range(65):
+        x = rng.uniform(x0, x1)
+        y = shore + rng.uniform(4, WATER - 3)
+        waves.append(f"M{fmt(x)} {fmt(y)}h{fmt(6 + 50*rng.random()**2)}")
+    yield f'<rect class="water" x="{x0}" y="{fmt(shore)}" width="{x1-x0}" height="{WATER}"/>'
+    yield f'<path class="wave" d="{"".join(waves)}"/>'
+    for b in buildings:
+        if b.style == "ferry":
+            cx = (b.left + b.right) / 2
+            yield reflection(cx, shore, 7, 54)
+            # The neon sign is split around the clock tower.
+            yield reflection(cx - 34, shore, 23, 29, "#ca7453")
+            yield reflection(cx + 44, shore, 25, 32, "#ca7453")
 
 
 def draw_bridge(bridge, project_y, shore):
@@ -204,7 +237,10 @@ def draw_bridge(bridge, project_y, shore):
         crown = project_y(t, crest[depths == t][0])
         floor = deck_y(t)
         scale = half/11
-        foot = shore-14*scale
+        # Exaggerate the small perspective drop of the near pier so it
+        # stands clear of the shoreline even at narrow display widths.
+        surface = shore + 52 * max(0, SHORE_D/t - 1)
+        foot = surface-14*scale
         # The twin legs splay toward the bay. X braces follow the two
         # sections above and below the double deck independently.
         def leg(y, side):
@@ -221,9 +257,10 @@ def draw_bridge(bridge, project_y, shore):
             a, b = leg(crown, side), leg(foot, side)
             steel.append(f'<path class="leg" d="M{point(a,crown)}L{point(b,foot)}"/>')
             steel.append(f'<path class="rim" d="M{point(a-1,crown)}L{point(b-1,foot)}"/>')
-        for y, w, h in [(crown+1, 13, 4), (foot-5*scale, 15, 4), (foot-1, 18, 10), (shore-6*scale, 24, 6)]:
+        for y, w, h in [(crown+1, 13, 4), (foot-5*scale, 15, 4), (foot-1, 18, 10), (surface-6*scale, 24, 6)]:
             steel.append(panel(cx-w*scale, y, 2*w*scale, h*scale))
             steel.append(panel(cx, y, w*scale, h*scale, "#383733", .28))
+        steel.append(reflection(cx, surface, 18*scale, 84*scale**2))
 
     # Paint the approach behind the low blocks of Rincon Hill. The towers
     # and suspended deck remain in front of the distant shoreline.
@@ -300,6 +337,7 @@ def main(npz, html_path, preview=None):
         return f'<path class="sutro" d="{d_}"/>'
 
     paths = [patterns()]
+    paths.extend(draw_water(shore_y, buildings))
     # Composite the low-rise bands between individual buildings. The Ferry
     # Building is in front of the Embarcadero's shoreline, behind the piers.
     project_y = lambda d, z: y_of(elevation(d, z))
@@ -313,21 +351,9 @@ def main(npz, html_path, preview=None):
     layers.extend(draw_bridge(bridge, project_y, shore_y))
     paths.extend(svg for _, svg in sorted(layers, key=lambda pair: -pair[0]))
 
-    # Water with a few ripples, and a faint reflection under the Ferry Building.
-    waves = []
-    if WATER < 10:
-        waves = None
-    rng = np.random.default_rng(7)
-    for _ in range(26 if waves is not None else 0):
-        x = rng.uniform(x0, x1 - 40)
-        y = shore_y + rng.uniform(5, WATER - 4)
-        waves.append(f"M{x:.0f} {y:.0f}h{rng.uniform(12, 40):.0f}")
-    water = "" if waves is None else (f'<rect class="water" x="{x0}" y="{fmt(shore_y)}" width="{x1 - x0}" height="{WATER}"/>'
-             f'<path class="wave" d="{"".join(waves)}"/>')
-
     svg = (f'<svg class="skyline" viewBox="{x0} 0 {x1 - x0} {fmt(H)}" preserveAspectRatio="xMidYMax meet" '
            f'role="img" aria-label="San Francisco skyline from Treasure Island, looking down Market Street, '
-           f'illustrated from USGS LiDAR. The Ferry Building neon sign reads Port of San Francisco.">' + "".join(paths) + water + "</svg>")
+           f'illustrated from USGS LiDAR. The Ferry Building neon sign reads Port of San Francisco.">' + "".join(paths) + "</svg>")
     print(f"{len(svg) / 1024:.0f} KB of SVG, viewBox {x1 - x0} x {H:.0f}")
 
     html = open(html_path).read()
