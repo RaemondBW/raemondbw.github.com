@@ -207,6 +207,17 @@ def draw_bridge(bridge, project_y, shore):
 
     # The deck runs to the right with increasing depth. At a given column,
     # the right-hand edge (+1) is nearer the viewer and carries the lights.
+    span_depths = np.linspace(1990, 3300, 81)
+    approach_depths = np.linspace(3300, 3780, 31)
+    deck_depths = np.concatenate((span_depths, approach_depths[1:]))
+    deck_x = x(deck_depths)
+    deck_top = [deck_y(t) for t in deck_depths]
+
+    def roadway(cx):
+        # Each cable is offset from the centerline. Join the deck at the
+        # hanger's screen x, where its projected elevation is different.
+        return np.interp(cx, deck_x, deck_top)
+
     far, near, lights = [], [], []
     for side, parts in ((-1, far), (1, near)):
         cable, hangers = [], []
@@ -215,10 +226,17 @@ def draw_bridge(bridge, project_y, shore):
                 return min(deck_y(dist), project_y(dist, np.polyval(fit, dist)))
 
             curve = [(x(t, side), cable_y(t)) for t in np.linspace(start, end, 40)]
+            if end == spans[-1][1]:
+                # Continue the last fitted span down to the approach.
+                end = 3410
+                anchor = x(end, side)
+                curve.append((anchor, roadway(anchor)))
             cable.append(line(rdp(curve, .2)))
+            cable_x, cable_top = zip(*curve)
             # Even spacing in metres foreshortens toward the far tower.
             for t in np.arange(start+11, end-6, 17):
-                cx, y0, y1 = x(t, side), cable_y(t), deck_y(t)
+                cx = x(t, side)
+                y0, y1 = np.interp(cx, cable_x, cable_top), roadway(cx)
                 if cx < CROP[0] or y1 - y0 < 2:
                     continue
                 hanger = f"M{point(cx, y0)}V{fmt(y1)}"
@@ -271,8 +289,7 @@ def draw_bridge(bridge, project_y, shore):
         approach.append(panel(cx-6, y, 12, 4))
 
     # Two continuous chords with open diagonal steelwork.
-    for parts, grid in ((steel, np.linspace(1990, 3300, 81)),
-                        (approach, np.linspace(3300, 3780, 31))):
+    for parts, grid in ((steel, span_depths), (approach, approach_depths)):
         top = [(x(t), deck_y(t)) for t in grid]
         bottom = [(x(t), deck_y(t, 10)) for t in grid]
         truss = [top[i] if i % 2 else bottom[i] for i in range(len(grid))]
