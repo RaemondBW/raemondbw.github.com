@@ -172,7 +172,6 @@ function clearHand() {
 let calibration=[], guide=null, guideKey='', presetActive=false
 const kinds=['Road','Settlement','City','Robber']
 function renderTools() {
-  renderWatch()
   const active=!!state.catan
   $('controls').hidden=!staff() && !active && !pocket.length
   $('presetLabel').hidden=!staff() || !('catan' in state)
@@ -189,13 +188,18 @@ function renderTools() {
     shielding=false
     drawDialog.close()
   }
-  $('count').disabled=$('sides').disabled=active
+  $('count').disabled=$('sides').disabled=active || !!state.tray
   if (active!==presetActive) {
     mode='move';origin=selected=null
     $('count').value=active?2:1
     $('sides').value=6
     presetActive=active
   }
+  if (state.tray) {
+    $('count').value=state.tray.count||2
+    $('sides').value=6
+  }
+  renderWatch()
   const key=JSON.stringify(state.alignment)
   if (key!==guideKey) {guide=hexGuide(state.alignment);guideKey=key}
   const offer=state.offer
@@ -249,7 +253,7 @@ function drawGuide() {
   const dots=pts=>pts.map(p=>'<circle cx="'+p.x*1000+'" cy="'+p.y*1000+'" r="11"/>').join('')
   let marks=''
   if (mode==='tray') {
-    $('tip').textContent=trayStart?'Tap the opposite corner of the empty tray.':'Tap one corner of the dark dice tray. Keep the tray inside the crop.'
+    $('tip').textContent=trayStart?'Tap the opposite corner of the dice area.':'Tap one corner of the dice area on the board.'
     if (trayStart) marks=dots([trayStart])
   } else if (mode==='align') {
     $('tip').textContent='Tap the centers of three tiles sharing one corner · '+calibration.length+'/3'

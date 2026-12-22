@@ -1,13 +1,17 @@
-// Inspect only a dealer-marked, dark dice tray. Count enclosed, contrasting
+// Inspect the dice region on the host. Count enclosed, contrasting
 // pips in compact face regions. Coordinates here are in source pixels.
-function readTray({width:w,height:h,data}) {
+function readTray({width:w,height:h,data},expected=2,strip=false) {
   const n=w*h, tags=new Int32Array(n), queue=new Int32Array(n)
   const neighbors=[1,-1,w,-w]
   const seen=new Int32Array(n)
-  let bright=0
+  let bright=0,background=0
+  for (let i=0;i<n;i+=31) background+=data[4*i+1]
+  background/=Math.ceil(n/31)
+  const floor=Math.min(172,Math.max(94,background+25))
   for (let i=0;i<n;i++) {
     const r=data[4*i],g=data[4*i+1],b=data[4*i+2]
-    if ((r>145 && g>145 && b>145) || (r>142 && r>b*1.65 && (r>g*1.45 || g>106))) {
+    if ((g>floor && b>floor-40 && r-b<(background>140?36:55) && g-b<42) ||
+        (r>164 && r>b*2.4 && (r>g*1.8 || (g>145 && b<72)))) {
       tags[i]=-1
       bright++
     }
@@ -33,12 +37,25 @@ function readTray({width:w,height:h,data}) {
       }
     }
     const width=right-left+1,height=bottom-top+1
-    if (Math.min(width,height)<12 || left===0 || top===0 || right>=w-1 || bottom>=h-1 ||
-        size/(width*height)<.34 || Math.max(width,height)/Math.min(width,height)>1.45) continue
+    if (Math.min(width,height)<9 || left===0 || top===0 || right>=w-1 || bottom>=h-1 ||
+        size/(width*height)<.28 || Math.max(width,height)/Math.min(width,height)>1.45) continue
+    let light=0
+    for(let j=0;j<size;j++) {
+      const t=queue[j]*4
+      light+=Math.max(data[t],data[t+1],data[t+2])
+    }
+    const small=Math.min(width,height)<=14 || Math.max(width,height)<=16
+    const limit=light/size*(small ? .56 : .36)
+    const dark=i=>Math.max(data[4*i],data[4*i+1],data[4*i+2])<limit
+    const cx=(left+right)/2,cy=(top+bottom)/2
+    // Anti-aliased corners of tiny dice can disconnect from the main face.
+    const span=Math.max(width,height)
+    left=Math.max(0,left-3);top=Math.max(0,top-3)
+    right=Math.min(w-1,right+3);bottom=Math.min(h-1,bottom+3)
     const holes=[]
     for(let y=top;y<=bottom;y++) for(let x=left;x<=right;x++) {
       const start=y*w+x
-      if (tags[start]===label || seen[start]===label) continue
+      if (!dark(start) || seen[start]===label) continue
       let total=1,outer=false,sx=0,sy=0
       queue[0]=start
       // Track holes separately so a nearby die remains available for detection.
@@ -50,47 +67,53 @@ function readTray({width:w,height:h,data}) {
         for(const step of neighbors) {
           const p=t+step
           if(p%w<left || p%w>right || p<top*w || p>=(bottom+1)*w ||
-            tags[p]===label || seen[p]===label) continue
+            !dark(p) || seen[p]===label) continue
           seen[p]=label
           queue[total++]=p
         }
       }
-      if (!outer && total>=Math.max(2,size*.004) && total<size*.095)
+      if (!outer && total>=Math.max(small ? 2 : 4,size*.007) && total<size*.14 && Math.hypot(sx/total-cx,sy/total-cy)<span*(small ? .52 : .44))
         holes.push({x:sx/total,y:sy/total,area:total})
     }
     const count=holes.length
     if (count<1 || count>6) continue
-    const cx=(left+right)/2,cy=(top+bottom)/2
     const avg=k=>holes.reduce((sum,p)=>sum+p[k],0)/count
-    if (Math.hypot(avg('x')-cx,avg('y')-cy)>Math.sqrt(size)*.135) continue
-    const center=holes.filter(q=>Math.hypot(q.x-cx,q.y-cy)<Math.sqrt(size)*.14)
+    if (Math.hypot(avg('x')-cx,avg('y')-cy)>span*.13) continue
+    const center=holes.filter(q=>Math.hypot(q.x-avg('x'),q.y-avg('y'))<span*.12)
     if (center.length!==count%2 || holes.some(q=>q.area>avg('area')*2.4)) continue
     results.push({count,x:cx,y:cy,size})
   }
-  if (results.length!==2 || results[0].size>results[1].size*2.2 || results[1].size>results[0].size*2.2 ||
-      bright>1.55*(results[0].size+results[1].size)) return null
+  if (!results.length && strip) return []
+  if (results.length!==expected) return null
+  if (expected===2 && (results[0].size>results[1].size*2.2 || results[1].size>results[0].size*2.2)) return null
   return results.sort((a,b)=>a.x-b.x)
 }
 
-// Require a clear tray between rolls, then a stable pair for several frames.
-// Picking up a die or placing a road never advances the player by itself.
-function rollWatcher() {
-  let armed=false,clear=0,prior=null,stable=0
+// The opening view seeds the reference. Never credit dice already lying
+// on the table. A reroll can happen entirely between camera samples.
+function rollWatcher(strip=false) {
+  let reference=null, clear=0, prior=null, stable=0, armed=false
+  const distance=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y)
   return faces=>{
-    if (faces?.length===0) {
+    if (!faces?.length) {
       prior=null;stable=0
-      if (++clear>=2) armed=true
-      return {status:armed?'Ready for a roll':'Clear the tray'}
+      if (faces && ++clear>=2 && (!strip || !reference)) armed=true
+      if (!faces) clear=0
+      return {status:armed?'Ready for a roll':'Waiting for a clear view'}
     }
     clear=0
-    if (!armed) return {status:'Remove both dice to reset'}
-    if (!faces) {prior=null;stable=0;return {status:'Waiting for two clear dice'}}
-    const same=prior && faces.every((p,i)=>p.count===prior[i].count && Math.hypot(p.x-prior[i].x,p.y-prior[i].y)<3)
+    if (!reference && !armed) reference=faces
+    const shifted=reference && faces.every(p=>reference.every(q=>distance(p,q)>Math.sqrt(p.size)*.6))
+    if (!armed && !shifted) {
+      stable=0;prior=null
+      return {status:strip?'Roll above or below the board':'Clear the tray or roll again'}
+    }
+    const same=prior && faces.every(p=>prior.some(q=>p.count===q.count && distance(p,q)<3))
     stable=same?stable+1:1
     prior=faces
     if (stable<3) return {status:'Reading dice…'}
-    armed=false;stable=0;prior=null
-    return {status:'Roll recorded · Clear tray',rolls:faces.map(p=>p.count)}
+    armed=false;stable=0;prior=null;reference=faces
+    return {status:'Roll recorded',rolls:faces.map(p=>p.count)}
   }
 }
 if (typeof module!=='undefined') module.exports={readTray,rollWatcher}

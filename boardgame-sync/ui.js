@@ -72,7 +72,7 @@ $('compare').onclick=()=>{
   $('compare').textContent=comparing?'Now':'Before'
   $('boardTitle').textContent=comparing?'Previous':'Live board'
   $('board').classList.toggle('comparing',comparing)
-  $('changed').hidden=true
+  $('changed').hidden=$('alsoChanged').hidden=true
 }
 function showFrame({jpeg,change}) {
   lastJPEG=Date.now()
@@ -87,8 +87,10 @@ function showFrame({jpeg,change}) {
     if (comparing) return
     position($('changed'),change)
     $('changed').hidden=false
+    $('alsoChanged').hidden=!Number.isFinite(change.x2) || !Number.isFinite(change.y2)
+    if (!$('alsoChanged').hidden) position($('alsoChanged'),{x:change.x2,y:change.y2})
     clearTimeout(lastChange)
-    lastChange=setTimeout(()=>$('changed').hidden=true,2400)
+    lastChange=setTimeout(()=>$('changed').hidden=$('alsoChanged').hidden=true,2400)
   }
 }
 function cameraStatus() {

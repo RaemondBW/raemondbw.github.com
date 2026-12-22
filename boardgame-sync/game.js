@@ -47,6 +47,10 @@ function createGame(demo = false) {
     const active=order()
     return active[(active.findIndex(x=>x.id===state.turn)+1)%active.length] || host
   }
+  function expectedRoller() {
+    const again=state.tray.doubles && state.dice?.rolls[0]===state.dice?.rolls[1]
+    return state.rolled && !again ? nextPlayer() : order().find(q=>q.id===state.turn)
+  }
   function recordRoll(roller,rolls,sides,physical) {
     if (state.tray) {
       state.lastTurn={turn:state.turn,dice:state.dice,rolled:state.rolled}
@@ -91,20 +95,26 @@ function createGame(demo = false) {
         state.lastTurn=null
         break
       }
-      case 'tray':
-        if (!staff || !state.catan || state.demo) return false
+      case 'tray': {
+        if (!staff || state.demo) return false
+        const count=a.count??2
+        if (![1,2].includes(count) || (state.catan && count!==2)) return false
         if (a.box!==null && (!point(a.box) || !Number.isFinite(a.box.w) || !Number.isFinite(a.box.h) ||
             a.box.w<.06 || a.box.h<.06 || a.box.x+a.box.w>1 || a.box.y+a.box.h>1)) return false
-        state.tray=a.box && {x:a.box.x,y:a.box.y,w:a.box.w,h:a.box.h}
+        const options={count,doubles:!state.catan && count===2 && a.doubles===true}
+        if (a.strip===true && !isHost) return false
+        state.tray=a.strip===true ? {...options,strip:true} :
+          a.box && {...options,x:a.box.x,y:a.box.y,w:a.box.w,h:a.box.h}
         state.rolled=false
         state.lastTurn=null
         log(p,state.tray?'enabled automatic turns':'stopped automatic turns')
         break
+      }
       case 'physical':
       case 'correct': {
         if (!state.tray || state.paused || !(a.type==='physical'?isHost:staff) ||
-          !Array.isArray(a.rolls) || a.rolls.length!==2 || !a.rolls.every(n=>Number.isInteger(n) && n>=1 && n<=6)) return false
-        const roller=state.rolled?nextPlayer():order().find(q=>q.id===state.turn)
+          !Array.isArray(a.rolls) || a.rolls.length!==state.tray.count || !a.rolls.every(n=>Number.isInteger(n) && n>=1 && n<=6)) return false
+        const roller=expectedRoller()
         if (!roller) return false
         recordRoll(roller,[...a.rolls],6,a.type==='physical')
         break
@@ -169,7 +179,8 @@ function createGame(demo = false) {
         const n = state.snap
         const cell = n ? String.fromCharCode(65+Math.min(n-1,Math.floor(a.x*n)))+(1+Math.min(n-1,Math.floor(a.y*n))) : ''
         state.change = {x:a.x,y:a.y,id:++serial,cell}
-        log({name:'Camera'},cell?'noticed a change near '+cell:'noticed a board change')
+        if (point({x:a.x2,y:a.y2})) state.change.other={x:a.x2,y:a.y2}
+        log({name:'Camera'},state.change.other?'noticed changes in two places':cell?'noticed a change near '+cell:'noticed a board change')
         break
       }
       case 'grid':
@@ -216,6 +227,7 @@ function createGame(demo = false) {
         state.ping = {id:++serial,x:a.x,y:a.y,name:p.name,at:Date.now()}
         break
       case 'roll': {
+        if (state.tray && (a.count!==state.tray.count || a.sides!==6 || state.paused)) return false
         if (state.catan && (a.count!==2 || a.sides!==6)) return false
         if (![4,6,8,10,12,20,100].includes(a.sides) || !Number.isInteger(a.count) || a.count<1 || a.count>6) return false
         const rolls = Array.from({length:a.count}, () => {
@@ -223,7 +235,7 @@ function createGame(demo = false) {
           do { crypto.getRandomValues(byte) } while (byte[0] >= 256-256%a.sides)
           return byte[0]%a.sides+1
         })
-        const roller=state.tray?(state.rolled?nextPlayer():order().find(q=>q.id===state.turn)):p
+        const roller=state.tray?expectedRoller():p
         if (!roller || (!staff && roller.id!==p.id)) return false
         recordRoll(roller,rolls,a.sides,false)
         break

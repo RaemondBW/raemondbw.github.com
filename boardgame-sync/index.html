@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>Tablecast · Game room</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header><div class="brand"><img src="icon.svg" width="35" alt="">Tablecast</div>
@@ -38,7 +38,7 @@
  <img id="frame" draggable="false" alt="Shared board">
  <div id="grid"></div><div id="trayBox" hidden></div>
  <svg id="marks" viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="4.6" refY="3" orient="auto"><path d="M0 0L6 3 0 6 1.45 3Z" fill="#ff622d"/></marker></defs><g id="guides"></g><g id="vectors"></g></svg>
- <div id="pieces"></div><div id="pointer" hidden></div><div id="changed" hidden></div>
+ <div id="pieces"></div><div id="pointer" hidden></div><div id="changed" hidden></div><div id="alsoChanged" hidden></div>
  </div>
  <span id="camera" hidden>Waiting for camera</span>
 </div>
@@ -58,7 +58,8 @@
 <aside>
 <section class="card" id="dice">
 <div class="row"><h3>Dice</h3><select aria-label="Number of dice" id="count"></select><select aria-label="Die size" id="sides"></select><button class="primary" id="roll">Roll dice</button></div>
-<div class="row" id="watchControls" hidden><button class="sub" id="watch">Watch dice</button><span id="watchStatus"></span></div>
+<div class="row" id="watchControls" hidden><button class="sub" id="above" hidden>Watch table dice</button><button class="sub" id="watch">Watch dice</button>
+<label id="bonus" hidden><input type="checkbox" id="doubles"> Roll again on doubles</label><span id="watchStatus"></span></div>
 <div id="result" aria-live="polite"><span>Roll to get started.</span></div>
 </section>
 <section class="card" id="trade" hidden>
@@ -108,13 +109,13 @@
 <div id="held"></div>
 </dialog>
 <script src="peerjs.min.js"></script>
-<script src="dice.js?v=2"></script>
-<script src="hex.js?v=2"></script>
-<script src="cards.js?v=2"></script>
-<script src="game.js?v=2"></script>
-<script src="room.js?v=2"></script>
-<script src="ui.js?v=2"></script>
-<script src="watch.js?v=2"></script>
-<script src="tools.js?v=2"></script>
+<script src="dice.js?v=3"></script>
+<script src="hex.js?v=3"></script>
+<script src="cards.js?v=3"></script>
+<script src="game.js?v=3"></script>
+<script src="room.js?v=3"></script>
+<script src="ui.js?v=3"></script>
+<script src="watch.js?v=3"></script>
+<script src="tools.js?v=3"></script>
 </body>
 </html>
