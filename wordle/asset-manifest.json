@@ -1,18 +1,18 @@
 {
   "files": {
-    "main.css": "/wordle/static/css/main.56aac769.css",
-    "main.js": "/wordle/static/js/main.84885ce9.js",
+    "main.css": "/wordle/static/css/main.5c310695.css",
+    "main.js": "/wordle/static/js/main.d175c365.js",
     "static/js/787.e01666d6.chunk.js": "/wordle/static/js/787.e01666d6.chunk.js",
     "static/media/nunito-latin-wght-normal.woff2": "/wordle/static/media/nunito-latin-wght-normal.bc532ddabdb476d77e6f.woff2",
     "static/media/caprasimo-latin-400-normal.woff2": "/wordle/static/media/caprasimo-latin-400-normal.245df63134e463697d87.woff2",
-    "static/media/tile-friends.svg": "/wordle/static/media/tile-friends.c0a7d9b729de18d06cab579889328977.svg",
+    "static/media/tile-friends.svg": "/wordle/static/media/tile-friends.9e39c0aee42cf8a41a451610636708b8.svg",
     "index.html": "/wordle/index.html",
-    "main.56aac769.css.map": "/wordle/static/css/main.56aac769.css.map",
-    "main.84885ce9.js.map": "/wordle/static/js/main.84885ce9.js.map",
+    "main.5c310695.css.map": "/wordle/static/css/main.5c310695.css.map",
+    "main.d175c365.js.map": "/wordle/static/js/main.d175c365.js.map",
     "787.e01666d6.chunk.js.map": "/wordle/static/js/787.e01666d6.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.56aac769.css",
-    "static/js/main.84885ce9.js"
+    "static/css/main.5c310695.css",
+    "static/js/main.d175c365.js"
   ]
 }

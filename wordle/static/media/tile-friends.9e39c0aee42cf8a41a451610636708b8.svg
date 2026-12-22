@@ -18,16 +18,16 @@
     <ellipse cx="257" cy="156" rx="55" ry="6"/>
   </g>
   <use href="#shine" x="38" y="49"/>
-  <use href="#shine" transform="translate(319 93) scale(.8)"/>
+  <use href="#shine" transform="translate(323 89) scale(.8)"/>
   <use href="#shine" transform="translate(130 20) scale(.58)"/>
   <path d="m178 16 2-11m-13 14-6-9m29 10 8-9" stroke-width="4"/>
-  <path d="m76 108-3 16-22 6m52-18 4 32m140-36-4 36m36-33 9 18 20-8" stroke-width="7"/>
-  <use href="#shoe" transform="translate(51 129) rotate(-66) scale(-.95 .95)"/>
+  <path d="M81 117v20q0 7-6 4l-36-25M103 112l4 32M247 108l-4 36M271 117v20q0 7 6 4l38-25" stroke-width="7"/>
+  <use href="#shoe" transform="translate(39 116) rotate(68) scale(.86)"/>
   <use href="#shoe" transform="translate(107 145)"/>
   <use href="#shoe" transform="translate(243 145) scale(-1 1)"/>
-  <use href="#shoe" transform="translate(308 120) rotate(43) scale(.92)"/>
-  <path d="M63 75Q31 81 24 110m107-36q23 12 34-18m60 17q-17 10-33-16m101 9q28-17 43-34" stroke-width="6.5"/>
-  <use href="#hand" transform="translate(24 117) rotate(-159) scale(.8)"/>
+  <use href="#shoe" transform="translate(315 116) rotate(-68) scale(-.86 .86)"/>
+  <path d="M63 75Q42 74 23 88M131 74q23 12 34-18M225 73q-17 10-33-16M293 66q28-17 43-34" stroke-width="6.5"/>
+  <use href="#hand" transform="translate(19 91) rotate(-151) scale(.76)"/>
   <use href="#hand" transform="translate(165 44) rotate(6)"/>
   <use href="#hand" transform="translate(191 45) rotate(-8) scale(-1 1)"/>
   <use href="#hand" transform="translate(339 27) rotate(32) scale(.83)"/>
