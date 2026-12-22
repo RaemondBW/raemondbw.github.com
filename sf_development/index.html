@@ -131,6 +131,11 @@
             width: 100%;
             height: 500px;
             position: relative;
+            background: white;
+        }
+        #map .leaflet-tile-pane {
+            filter: saturate(0.15);
+            opacity: 0.7;
         }
         .map-controls {
             padding: 15px 20px;
@@ -637,8 +642,8 @@
             preferCanvas: true
         }).setView([37.76, -122.44], initialZoom);
 
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
-            attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
             maxZoom: 19
         }).addTo(sfMap);
 
