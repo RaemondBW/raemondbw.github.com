@@ -9,6 +9,7 @@ function startRoom(invite, name, demo) {
   const [id,secret] = invite ? invite.split('.') : [randomID(),randomID()]
   const url = baseURL+'#'+id+'.'+secret
   const clients = new Map()
+  const dealer = privateChannel(clients,dealStatus)
   let peer, uplink, timer, lastFrame, lastSent=0, ended=false, playerKey
   if (!hosting) {
     try {
@@ -17,6 +18,7 @@ function startRoom(invite, name, demo) {
       sessionStorage.setItem(key, playerKey)
     } catch { playerKey=randomID() }
   }
+  if (!hosting) loadHand(id,playerKey)
   function transmit(conn,packet) {
     if (conn.open) conn.send(packet)
   }
@@ -54,8 +56,14 @@ function startRoom(invite, name, demo) {
         return
       }
       if (clients.get(player)!==conn) return
+      if (msg?.receipt) {dealer.receipt(player,conn,msg.receipt); return}
       if (Date.now()-since>1000) { count=0; since=Date.now() }
-      if (++count>12 || !game.action(player,msg)) transmit(conn,{error:'Action unavailable. Check the board and try again.'})
+      if (++count>12) return
+      if (msg?.remoteDraw && player.id===game.state.controller) {
+        remoteCommand(msg)
+        return
+      }
+      if (!game.action(player,msg)) transmit(conn,{error:'Action unavailable. Check the board and try again.'})
       else sync()
     })
     function drop() {
@@ -87,7 +95,10 @@ function startRoom(invite, name, demo) {
     conn.on('open',()=>{clearTimeout(deadline);transmit(conn,{secret,key:playerKey,name})})
     conn.on('data',packet=>{
       if (conn!==uplink) return
-      if (packet?.state) { setStatus('Live',true); render(packet.state,packet.me) }
+      if (packet?.drawStage) { showStage(packet);return }
+      if (packet?.privateCard) {
+        if (receiveCard(packet.privateCard)) transmit(conn,{receipt:packet.privateCard.id})
+      } else if (packet?.state) { setStatus('Live',true); render(packet.state,packet.me) }
       else if (packet?.jpeg) showFrame(packet)
       else if (packet?.error) toast(packet.error)
       else if (packet?.ended) { ended=true; peer.destroy(); roomEnded() }
@@ -121,7 +132,10 @@ function startRoom(invite, name, demo) {
   if (hosting) sync()
   try { connect() } catch { setStatus('Offline');toast('Connection unavailable. Try restarting the room.') }
   return {
-    frame,
+    frame, dealer,
+    stage(drawStage,session) {
+      for(const [p,c] of clients) if(p.id===game.state.controller) transmit(c,{drawStage,session})
+    },
     action(a) {
       if (hosting) {
         if (game.action(game.host,a)) sync()

@@ -2,6 +2,8 @@
 function createGame(demo = false) {
   const host = {id: 1, name: 'Host', online: true, score: 0}
   const state = {
+    catan:false, alignment:null, offer:null, controller:null,
+    tray:null, rolled:false, lastTurn:null,
     demo, players: [host], turn: 1, paused: false, pending: null, ping: null,
     pieces: demo ? [{id: 1, rev: 0, color: 0, x: .134, y: .756}, {id: 2, rev: 0, color: 1, x: .24, y: .71}] : [],
     dice: null, log: [], revision: 0, snap: 0, change: null
@@ -30,7 +32,9 @@ function createGame(demo = false) {
   }
   function leave(p) {
     p.online = false
-    if (state.turn === p.id) state.turn = 1
+    if (state.offer?.by===p.id) state.offer=null
+    if (state.controller===p.id) state.controller=null
+    if (!state.tray && state.turn === p.id) state.turn = 1
     log(p,'left the table')
   }
   const point = p => p && [p.x,p.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)
@@ -38,10 +42,128 @@ function createGame(demo = false) {
     const snap = n => state.snap ? (Math.min(state.snap-1,Math.floor(n*state.snap))+.5)/state.snap : n
     return {x:snap(p.x), y:snap(p.y)}
   }
+  const order=()=>state.players.filter(p=>!p.sitOut && (p.online || state.tray))
+  function nextPlayer() {
+    const active=order()
+    return active[(active.findIndex(x=>x.id===state.turn)+1)%active.length] || host
+  }
+  function recordRoll(roller,rolls,sides,physical) {
+    if (state.tray) {
+      state.lastTurn={turn:state.turn,dice:state.dice,rolled:state.rolled}
+      state.turn=roller.id
+      state.rolled=true
+    }
+    const sum=rolls.reduce((a,b)=>a+b,0)
+    state.dice={rolls,sides,sum,name:roller.name,id:++serial,physical}
+    log(roller,(physical?'rolled on camera · ':'rolled '+rolls.length+'d'+sides+' · ')+rolls.join(' + ')+(rolls.length>1?' = '+sum:''))
+  }
   function action(p,a) {
     if (!p?.online || !a || typeof a !== 'object') return false
     const isHost = p === host
+    const staff=isHost || p.id===state.controller
     switch (a.type) {
+      case 'controller':
+        if (!isHost || (a.id!==null && !state.players.some(q=>q.id===a.id && q!==host && q.online && !q.local))) return false
+        state.controller=a.id
+        break
+      case 'local': {
+        const name=clean(a.name,20)
+        if (!staff || !name || state.players.length>=24 || state.players.some(q=>q.name.toLowerCase()===name.toLowerCase())) return false
+        state.players.push({id:++serial,name,online:true,local:true,score:0})
+        break
+      }
+      case 'seat': {
+        if (!staff) return false
+        const at=state.players.findIndex(q=>q.id===a.id)
+        if (at<0) return false
+        const q=state.players[at]
+        if (a.op==='up' && at>0) {
+          state.players.splice(at,1)
+          state.players.splice(at-1,0,q)
+        } else if (a.op==='toggle' && (q.sitOut || order().length>1)) {
+          q.sitOut=!q.sitOut
+          if (q.sitOut && q.id===state.turn) {state.turn=order()[0].id;state.rolled=false}
+        } else if(a.op==='start' && !q.sitOut) {
+          state.turn=q.id
+          state.rolled=false
+          log(p,'set '+q.name+' to roll next')
+        } else return false
+        state.lastTurn=null
+        break
+      }
+      case 'tray':
+        if (!staff || !state.catan || state.demo) return false
+        if (a.box!==null && (!point(a.box) || !Number.isFinite(a.box.w) || !Number.isFinite(a.box.h) ||
+            a.box.w<.06 || a.box.h<.06 || a.box.x+a.box.w>1 || a.box.y+a.box.h>1)) return false
+        state.tray=a.box && {x:a.box.x,y:a.box.y,w:a.box.w,h:a.box.h}
+        state.rolled=false
+        state.lastTurn=null
+        log(p,state.tray?'enabled automatic turns':'stopped automatic turns')
+        break
+      case 'physical':
+      case 'correct': {
+        if (!state.tray || state.paused || !(a.type==='physical'?isHost:staff) ||
+          !Array.isArray(a.rolls) || a.rolls.length!==2 || !a.rolls.every(n=>Number.isInteger(n) && n>=1 && n<=6)) return false
+        const roller=state.rolled?nextPlayer():order().find(q=>q.id===state.turn)
+        if (!roller) return false
+        recordRoll(roller,[...a.rolls],6,a.type==='physical')
+        break
+      }
+      case 'undoRoll':
+        if (!staff || !state.lastTurn) return false
+        Object.assign(state,state.lastTurn)
+        state.lastTurn=null
+        log(p,'undid the last roll')
+        break
+      case 'preset':
+        if (!staff || typeof a.catan!=='boolean' || state.pending || state.offer) return false
+        state.catan=a.catan
+        state.tray=state.lastTurn=null
+        state.rolled=false
+        state.alignment=null
+        state.snap=0
+        log(host,state.catan?'enabled Catan tools':'switched to open play')
+        break
+      case 'align': {
+        if (!staff || !state.catan || state.pending) return false
+        if (a.points!==null && !hexGuide(a.points)) return false
+        state.alignment=a.points?.map(xy) ?? null
+        break
+      }
+      case 'build': {
+        if (!state.catan || state.pending || !point(a.from) ||
+            !['Road','Settlement','City','Robber'].includes(a.kind)) return false
+        const from=xy(a.from)
+        let to=null
+        if (a.kind==='Road') {
+          if (!point(a.to) || Math.hypot(a.from.x-a.to.x,a.from.y-a.to.y)<.01) return false
+          to=xy(a.to)
+        }
+        state.pending={id:++serial,kind:a.kind,by:p.id,from,to}
+        log(p,'requested '+(a.kind==='Robber'?'a robber move':'a '+a.kind.toLowerCase()))
+        break
+      }
+      case 'offer': {
+        const give=clean(a.give,50),want=clean(a.want,50)
+        if (!state.catan || state.offer || !give || !want) return false
+        state.offer={id:++serial,by:p.id,give,want}
+        log(p,'offers '+give+' for '+want)
+        break
+      }
+      case 'respond': {
+        const o=state.offer
+        if (!o || a.id!==o.id || typeof a.accept!=='boolean') return false
+        if (a.accept) {
+          if (p.id===o.by) return false
+          const sender=state.players.find(q=>q.id===o.by)
+          log(p,'accepted '+sender.name+'’s trade · Exchange cards locally')
+        } else {
+          if (p.id!==o.by && !isHost) return false
+          log(p,'withdrew the offer')
+        }
+        state.offer=null
+        break
+      }
       case 'change': {
         if (!isHost || !point(a)) return false
         const n = state.snap
@@ -51,7 +173,7 @@ function createGame(demo = false) {
         break
       }
       case 'grid':
-        if (!isHost || ![0,3,6,8,9,10,12,15,19].includes(a.size)) return false
+        if (!isHost || state.catan || ![0,3,6,8,9,10,12,15,19].includes(a.size)) return false
         state.snap = a.size
         break
       case 'pause':
@@ -84,24 +206,26 @@ function createGame(demo = false) {
         log(p,'requested a physical move')
         break
       case 'resolve':
-        if (state.pending?.id !== a.id || !state.pending || !(isHost || (!a.done && state.pending.by===p.id))) return false
+        if (state.pending?.id !== a.id || !state.pending || !(staff || (!a.done && state.pending.by===p.id))) return false
+        const label=state.pending.kind?.toLowerCase()
         state.pending = null
-        log(p,a.done ? 'confirmed the physical move' : 'cancelled the move')
+        log(p,a.done ? (label?'confirmed the '+label+' placement':'confirmed the physical move') : 'cancelled the move')
         break
       case 'ping':
         if (!point(a)) return false
         state.ping = {id:++serial,x:a.x,y:a.y,name:p.name,at:Date.now()}
         break
       case 'roll': {
+        if (state.catan && (a.count!==2 || a.sides!==6)) return false
         if (![4,6,8,10,12,20,100].includes(a.sides) || !Number.isInteger(a.count) || a.count<1 || a.count>6) return false
         const rolls = Array.from({length:a.count}, () => {
           const byte = new Uint8Array(1)
           do { crypto.getRandomValues(byte) } while (byte[0] >= 256-256%a.sides)
           return byte[0]%a.sides+1
         })
-        const sum = rolls.reduce((a,b)=>a+b,0)
-        state.dice = {rolls,sides:a.sides,sum,name:p.name,id:++serial}
-        log(p,'rolled '+a.count+'d'+a.sides+' · '+rolls.join(' + ')+(rolls.length>1?' = '+sum:''))
+        const roller=state.tray?(state.rolled?nextPlayer():order().find(q=>q.id===state.turn)):p
+        if (!roller || (!staff && roller.id!==p.id)) return false
+        recordRoll(roller,rolls,a.sides,false)
         break
       }
       case 'score':
@@ -109,10 +233,11 @@ function createGame(demo = false) {
         p.score += a.delta
         break
       case 'pass': {
-        if (!isHost && state.turn!==p.id) return false
-        const active = state.players.filter(x=>x.online)
-        const next = active[(active.findIndex(x=>x.id===state.turn)+1)%active.length]
-        state.turn = next.id
+        if (!staff && state.turn!==p.id) return false
+        const next=nextPlayer()
+        state.turn=next.id
+        state.lastTurn=null
+        state.rolled=false
         log(p,'passed to '+next.name)
         break
       }
@@ -130,4 +255,7 @@ function createGame(demo = false) {
   log(host,'opened the table')
   return {state,host,join,leave,action}
 }
-if (typeof module !== 'undefined') module.exports = createGame
+if (typeof module !== 'undefined') {
+  module.exports = createGame
+  var hexGuide = require('./hex.js')
+}

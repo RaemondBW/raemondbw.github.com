@@ -109,3 +109,42 @@ dialog .row{justify-content:flex-end;margin-top:16px}
 #options:has(#colors:not([hidden])){flex-wrap:wrap;gap:7px}
 .piece.labeled{font-size:clamp(9px,1.3vw,15px);color:white;font-weight:800;text-shadow:0 1px 3px #000;line-height:1}
 .piece.labeled:after{display:none}
+#controls{margin-top:10px;gap:6px;flex-wrap:wrap}
+#controls label,#presetName{font-weight:600;font-size:14px;margin-right:auto}
+#controls select{min-height:35px}
+#controls #deal,#hand{background:var(--mint);border-color:transparent}
+#builds{display:grid;grid-template-columns:1fr 1.4fr 1fr 1fr;gap:5px;margin:12px 0 7px}
+#builds button{padding:0 6px;font-size:14px;min-height:42px}
+#builds button:not(.active){background:#fff0d5;border-color:#ecd3a9}
+#guides{stroke:#123a30;stroke-width:3;fill:#fff4b3;opacity:.8}
+#guides path{stroke:#fff;stroke-width:5}
+#offer p{font-size:15px;overflow-wrap:anywhere}
+#tradeForm{margin-top:15px;gap:6px}
+#tradeForm input{padding:0 7px}
+#tradeForm button{padding:0 10px}
+#private h2{margin-top:10px;overflow-wrap:anywhere}
+#private p{overflow-wrap:anywhere}
+#private button,#recipient{width:100%;margin-top:9px;min-height:46px}
+#recipient{font-size:17px}
+#held{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.cardBack{background:repeating-linear-gradient(45deg,#194d40,#194d40 6px,#255b4a 6px,#255b4a 9px);color:#fff6df;border:4px double #f7e6bf;aspect-ratio:2/3;padding:4px}
+.cardBack:has(img){grid-column:1/-1;grid-row:1;aspect-ratio:auto}
+.cardBack img{display:block;width:100%;max-height:40dvh;object-fit:contain}
+.discard{color:#953820;grid-column:1/-1}
+#pocket p{font-size:14px;margin:12px 0}
+@media(max-width:380px){#controls{gap:4px}#controls .sub,#builds button{font-size:12px;padding:0 5px}#controls label{font-size:12px}}
+#settings{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+summary{font-weight:600;cursor:pointer}
+#settings p{font-size:14px;margin:8px 0 12px}
+#settings h4,#remoteSetup{margin:18px 0 6px}
+#remote{flex:1;min-width:0}
+#seats .row{margin-top:8px;gap:5px}
+#seats span{margin-right:auto;overflow-wrap:anywhere;font-weight:600;font-size:14px}
+#seats .sub{padding:0 9px;white-space:nowrap}
+#watchControls{margin-top:12px;font-size:13px;color:var(--quiet)}
+#watchControls button{white-space:nowrap}
+#trayBox{position:absolute;border:2px dashed #ffdb71;box-shadow:0 0 0 1px #0006}
+#private{overflow-wrap:anywhere}
+
+#turnBanner{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:10px 12px;font-size:14px;border-radius:10px;background:var(--mint);overflow-wrap:anywhere}
+#turnBanner span{text-align:right}

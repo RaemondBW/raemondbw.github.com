@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>Tablecast · Game room</title>
 <link rel="icon" href="icon.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <header><div class="brand"><img src="icon.svg" width="35" alt="">Tablecast</div>
@@ -25,16 +25,27 @@
 <main id="table" hidden>
 <section id="play">
 <div class="row"><h2 id="boardTitle">Live board</h2><button class="sub" id="compare" hidden>Before</button><button class="sub" id="pause" hidden>Pause</button><button class="sub" id="fit">Expand</button></div>
+<div id="controls" class="row">
+<label id="presetLabel" hidden>Game <select id="preset"><option value="open">Open table</option><option value="catan">Catan</option></select></label>
+<b id="presetName" hidden>Catan</b>
+<button class="sub" hidden id="align">Align hexes</button>
+<button id="deal" class="sub" hidden>Deal card</button>
+<button id="hand" class="sub" hidden>My hand</button>
+</div>
+<div id="turnBanner" role="status" hidden></div>
 <div id="mat">
  <div id="board">
  <img id="frame" draggable="false" alt="Shared board">
- <div id="grid"></div>
- <svg id="marks" viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="4.6" refY="3" orient="auto"><path d="M0 0L6 3 0 6 1.45 3Z" fill="#ff622d"/></marker></defs><g id="vectors"></g></svg>
+ <div id="grid"></div><div id="trayBox" hidden></div>
+ <svg id="marks" viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="4.6" refY="3" orient="auto"><path d="M0 0L6 3 0 6 1.45 3Z" fill="#ff622d"/></marker></defs><g id="guides"></g><g id="vectors"></g></svg>
  <div id="pieces"></div><div id="pointer" hidden></div><div id="changed" hidden></div>
  </div>
  <span id="camera" hidden>Waiting for camera</span>
 </div>
 <div id="request" hidden><b></b><button id="cancel">Cancel</button><button class="primary" id="done">Moved</button></div>
+<div id="builds" hidden>
+<button data-mode="Road">Road</button><button data-mode="Settlement">Settlement</button><button data-mode="City">City</button><button data-mode="Robber">Robber</button>
+</div>
 <div id="toolbar">
 <button data-mode="move"><svg viewBox="0 0 24 24"><path d="M3 3l7 18 3-8 8-3Z"/></svg>Move</button>
 <button data-mode="place"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M7 11l-4 9h12l-4-9m8-4v7m-3.5-3.5h7"/></svg>Token</button>
@@ -47,11 +58,32 @@
 <aside>
 <section class="card" id="dice">
 <div class="row"><h3>Dice</h3><select aria-label="Number of dice" id="count"></select><select aria-label="Die size" id="sides"></select><button class="primary" id="roll">Roll dice</button></div>
+<div class="row" id="watchControls" hidden><button class="sub" id="watch">Watch dice</button><span id="watchStatus"></span></div>
 <div id="result" aria-live="polite"><span>Roll to get started.</span></div>
+</section>
+<section class="card" id="trade" hidden>
+<div class="row"><h3>Trade</h3><small>PUBLIC OFFER</small></div>
+<form id="tradeForm"><input maxlength="50" id="give" aria-label="Offering" placeholder="Give 2 wood" required><input id="want" aria-label="Requesting" maxlength="50" placeholder="Get 1 ore" required><button>Offer</button></form>
+<div id="offer" hidden><p></p><div class="row"><button id="withdraw">Withdraw</button><button id="accept" class="primary">Accept trade</button></div></div>
 </section>
 <section class="card">
 <div class="row"><h3>Players</h3><button id="pass">End turn →</button></div>
 <div id="players"></div>
+<details id="settings" hidden>
+<summary>Table settings</summary>
+<div id="remoteSetup" hidden>
+<label for="remote">Trusted table remote</label>
+<p>Choose a browser at this table to control turns, confirm moves and deal private cards from the phone camera. Only grant this to someone you trust.</p>
+<div class="row"><select id="remote"></select><button id="authorize">Apply</button></div>
+</div>
+<h4>Seating order</h4>
+<p>Add players without a phone. Put seats in playing order, skip unused devices and choose who rolls next.</p>
+<form id="newSeat"><input id="seatName" maxlength="20" required placeholder="Local player name" aria-label="Local player name"><button>Add</button></form>
+<div id="seats"></div>
+<div id="corrections" hidden>
+<h4>Correct a roll</h4><p>Undo a misread roll before entering its replacement. Enter a missed roll directly.</p>
+<div class="row"><button id="undo">Undo</button><select id="die1" aria-label="First die"></select><select id="die2" aria-label="Second die"></select><button id="correct">Record</button></div>
+</div></details>
 </section>
 <section class="card" id="activity"><h3>Table talk</h3>
 <form id="say"><input id="text" placeholder="Message or request…" aria-label="Message" maxlength="180" required><button>Send</button></form>
@@ -60,9 +92,29 @@
 </main>
 <div id="toast" role="alert" hidden></div>
 <dialog id="share"><h2>Invite players</h2><p>Anyone with this link can see the board and play while you keep this room open.</p><input id="link" readonly aria-label="Invite link"><div class="row"><button id="dismiss">Close</button><button id="copy">Copy link</button><button class="primary" id="sendLink" hidden>Share</button></div></dialog>
+<dialog id="private">
+<small>DEAL FROM THE TABLE</small>
+<h2 id="dealTitle">Private card</h2>
+<p id="dealText"></p>
+<select id="recipient" aria-label="Recipient"></select>
+<button id="shield" class="primary">Pause board for draw</button>
+<button id="capture" class="primary" hidden>Capture &amp; send</button>
+<button id="clear" hidden>Card removed · Resume board</button>
+<button id="back">Cancel</button>
+</dialog>
+<dialog id="pocket">
+<div class="row"><h2>My hand</h2><button id="closeHand">Close</button></div>
+<p>Only on this tab. Tap a card to look, then tap to hide it. Keep the tab open while playing.</p>
+<div id="held"></div>
+</dialog>
 <script src="peerjs.min.js"></script>
-<script src="game.js"></script>
-<script src="room.js"></script>
-<script src="ui.js"></script>
+<script src="dice.js?v=2"></script>
+<script src="hex.js?v=2"></script>
+<script src="cards.js?v=2"></script>
+<script src="game.js?v=2"></script>
+<script src="room.js?v=2"></script>
+<script src="ui.js?v=2"></script>
+<script src="watch.js?v=2"></script>
+<script src="tools.js?v=2"></script>
 </body>
 </html>

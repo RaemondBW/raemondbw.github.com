@@ -34,6 +34,7 @@ $('copy').onclick=async()=>{
 }
 $('dismiss').onclick=()=>$('share').close()
 function roomEnded() {
+  clearHand()
   $('table').hidden=true
   document.body.classList.remove('expanded')
   $('welcome').hidden=false
@@ -62,7 +63,7 @@ function boardSize() {
   $('board').style.setProperty('--ratio',ratio)
   $('board').style.maxWidth=Math.max(290,innerHeight*.72)*ratio+'px'
 }
-$('frame').onload=boardSize
+$('frame').onload=()=>{boardSize();analyzeTray()}
 window.addEventListener('resize',boardSize)
 let settled, previous, latest, comparing=false, tap
 $('compare').onclick=()=>{
@@ -115,7 +116,7 @@ function render(s,id) {
   $('players').replaceChildren()
   for (const p of s.players.filter(p=>p.online)) {
     const row=node('div','',p.id===s.turn?'turn':'')
-    row.append(node('span',p.name[0].toUpperCase(),'avatar'),node('span',p.name+(p.id===me?' (you)':'')+(p.id===s.turn?' · Turn':'')))
+    row.append(node('span',p.name[0].toUpperCase(),'avatar'),node('span',p.name+(p.id===me?' (you)':'')+(p.sitOut?' · Watching':p.id===s.turn?(s.tray && !s.rolled?' · Rolls next':' · Turn'):'')))
     if (p.id===me) {
       for (const delta of [-1,1]) {
         const btn=node('button',delta<0?'−':'+')
@@ -128,6 +129,7 @@ function render(s,id) {
     $('players').append(row)
   }
   const d=s.dice
+  if (!d && lastDice) {lastDice=null;$('result').replaceChildren(node('span','Roll to get started.'))}
   if (d && d.id!==lastDice) {
     lastDice=d.id
     $('result').replaceChildren()
@@ -158,15 +160,17 @@ function render(s,id) {
   }
   $('request').hidden=!s.pending
   if (s.pending) {
-    if (incoming && me===1) {
+    if (incoming && staff()) {
       $('request').scrollIntoView({block:'nearest',behavior:'smooth'})
       sendNative('notify')
     }
     origin=null
-    $('request').querySelector('b').textContent=nameOf(s.pending.by)+' requested a move'
-    $('done').hidden=me!==1
-    $('cancel').hidden=me!==1 && s.pending.by!==me
+    $('request').querySelector('b').textContent=nameOf(s.pending.by)+(s.pending.kind?' · '+s.pending.kind:' requested a move')
+    $('done').textContent=s.pending.kind?'Placed':'Moved'
+    $('done').hidden=!staff()
+    $('cancel').hidden=!staff() && s.pending.by!==me
   }
+  renderTools()
   if (selected && !state.pieces.some(p=>p.id===selected.id && p.rev===selected.rev)) selected=null
   draw()
 }
@@ -186,14 +190,18 @@ function draw() {
   if (start) {
     const x=start.x*1000,y=start.y*1000
     svg='<circle cx="'+x+'" cy="'+y+'" r="24" fill="none" stroke="white" stroke-width="14"/><circle cx="'+x+'" cy="'+y+'" r="24" fill="none" stroke="#ff622d" stroke-width="8"/>'
-    if (move) svg+='<path d="M'+x+' '+y+'L'+move.to.x*1000+' '+move.to.y*1000+'" stroke="#ff622d" stroke-width="12" marker-end="url(#arrow)"/>'
+    if (move?.kind==='Road') {
+      const path='M'+x+' '+y+'L'+move.to.x*1000+' '+move.to.y*1000
+      svg='<path d="'+path+'" stroke="white" stroke-linecap="round" stroke-width="28"/><path d="'+path+'" stroke="#ff5722" stroke-linecap="round" stroke-width="16"/>'
+    } else if (move?.to) svg+='<path d="M'+x+' '+y+'L'+move.to.x*1000+' '+move.to.y*1000+'" stroke="#ff622d" stroke-width="12" marker-end="url(#arrow)"/>'
   }
   $('vectors').innerHTML=svg
   $('tip').textContent=mode==='move'?(selected?'Tap the destination.':origin?'Tap where it should go.':state.demo?'Drag a token, or tap two spots to request a move.':'Drag a token, or tap a physical piece and its destination.'):mode==='ping'?'Tap the board to point something out.':mode==='remove'?'Tap a virtual token to remove it.':''
+  drawGuide()
   $('tokenLabel').hidden=$('colors').hidden=mode!=='place'
   document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode))
 }
-function setMode(m) {mode=m; origin=null; selected=null; draw()}
+function setMode(m) {mode=m; origin=null; selected=null; renderTools(); draw()}
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode))
 function coords(e) {
   const r=$('board').getBoundingClientRect()
@@ -210,6 +218,8 @@ $('board').onpointerdown=e=>{
   tap={token,id:e.pointerId,pt:coords(e)}
 }
 function boardTap(token,pt) {
+  if (mode==='tray') {markTray(pt);return}
+  if (toolTap(pt)) return
   if (mode==='remove') { if(token) act('remove',{id:token.id,rev:token.rev});return }
   if (mode==='place') { act('place',{...pt,color,label:$('tokenLabel').value});setMode('move');return }
   if (mode==='ping') { act('ping',pt);return }
@@ -284,4 +294,3 @@ function setup() {
     }
   } else $('practice').onclick=()=>begin(true)
 }
-setup()
