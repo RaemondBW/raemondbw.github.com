@@ -1,15 +1,15 @@
 {
   "files": {
-    "main.css": "/wordle/static/css/main.e203a94f.css",
-    "main.js": "/wordle/static/js/main.c35845d7.js",
+    "main.css": "/wordle/static/css/main.9ae88ce3.css",
+    "main.js": "/wordle/static/js/main.c353d67a.js",
     "static/js/787.e01666d6.chunk.js": "/wordle/static/js/787.e01666d6.chunk.js",
     "index.html": "/wordle/index.html",
-    "main.e203a94f.css.map": "/wordle/static/css/main.e203a94f.css.map",
-    "main.c35845d7.js.map": "/wordle/static/js/main.c35845d7.js.map",
+    "main.9ae88ce3.css.map": "/wordle/static/css/main.9ae88ce3.css.map",
+    "main.c353d67a.js.map": "/wordle/static/js/main.c353d67a.js.map",
     "787.e01666d6.chunk.js.map": "/wordle/static/js/787.e01666d6.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.e203a94f.css",
-    "static/js/main.c35845d7.js"
+    "static/css/main.9ae88ce3.css",
+    "static/js/main.c353d67a.js"
   ]
 }
