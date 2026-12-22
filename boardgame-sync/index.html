@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Tablecast · Game room</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="brand"><img src="icon.svg" width="35" alt="">Tablecast</div>
+<div id="status" role="status">Connecting</div>
+<button id="invite" hidden>Invite</button>
+<button id="end" hidden>End</button></header>
+<main id="welcome" hidden>
+<div class="art"><img src="map.svg" alt="Illustrated island board with a winding trail through the mountains"></div>
+<section><small id="kicker">PLAY FROM ANYWHERE</small>
+<h1 id="title">Pull up<br>a <em>chair.</em></h1>
+<p id="intro">Open the link from your host to join their live board, or start a practice game with friends.</p>
+<form id="join" hidden><label for="name">Your name</label><input id="name" maxlength="20" placeholder="Enter your name" required autocomplete="nickname"><button class="primary">Join table</button></form>
+<button class="primary" id="practice">Start a practice table</button>
+<p id="hint"></p></section></main>
+<main id="table" hidden>
+<section id="play">
+<div class="row"><h2 id="boardTitle">Live board</h2><button class="sub" id="compare" hidden>Before</button><button class="sub" id="pause" hidden>Pause</button><button class="sub" id="fit">Expand</button></div>
+<div id="mat">
+ <div id="board">
+ <img id="frame" draggable="false" alt="Shared board">
+ <div id="grid"></div>
+ <svg id="marks" viewBox="0 0 1000 1000" preserveAspectRatio="none"><defs><marker id="arrow" markerWidth="6" markerHeight="6" refX="4.6" refY="3" orient="auto"><path d="M0 0L6 3 0 6 1.45 3Z" fill="#ff622d"/></marker></defs><g id="vectors"></g></svg>
+ <div id="pieces"></div><div id="pointer" hidden></div><div id="changed" hidden></div>
+ </div>
+ <span id="camera" hidden>Waiting for camera</span>
+</div>
+<div id="request" hidden><b></b><button id="cancel">Cancel</button><button class="primary" id="done">Moved</button></div>
+<div id="toolbar">
+<button data-mode="move"><svg viewBox="0 0 24 24"><path d="M3 3l7 18 3-8 8-3Z"/></svg>Move</button>
+<button data-mode="place"><svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="4"/><path d="M7 11l-4 9h12l-4-9m8-4v7m-3.5-3.5h7"/></svg>Token</button>
+<button data-mode="ping"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></svg>Point</button>
+<button data-mode="remove"><svg viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></svg>Remove</button>
+</div>
+<div class="row" id="options"><div id="colors" hidden></div><input id="tokenLabel" placeholder="ABC" maxlength="3" aria-label="Token label (optional)" hidden><span id="tip"></span>
+<label id="gridLabel" hidden>Snap <select id="snap"><option value="0">Free</option></select></label></div>
+</section>
+<aside>
+<section class="card" id="dice">
+<div class="row"><h3>Dice</h3><select aria-label="Number of dice" id="count"></select><select aria-label="Die size" id="sides"></select><button class="primary" id="roll">Roll dice</button></div>
+<div id="result" aria-live="polite"><span>Roll to get started.</span></div>
+</section>
+<section class="card">
+<div class="row"><h3>Players</h3><button id="pass">End turn →</button></div>
+<div id="players"></div>
+</section>
+<section class="card" id="activity"><h3>Table talk</h3>
+<form id="say"><input id="text" placeholder="Message or request…" aria-label="Message" maxlength="180" required><button>Send</button></form>
+<div id="feed" aria-live="polite"></div></section>
+</aside>
+</main>
+<div id="toast" role="alert" hidden></div>
+<dialog id="share"><h2>Invite players</h2><p>Anyone with this link can see the board and play while you keep this room open.</p><input id="link" readonly aria-label="Invite link"><div class="row"><button id="dismiss">Close</button><button id="copy">Copy link</button><button class="primary" id="sendLink" hidden>Share</button></div></dialog>
+<script src="peerjs.min.js"></script>
+<script src="game.js"></script>
+<script src="room.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
